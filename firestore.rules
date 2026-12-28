@@ -1,0 +1,304 @@
+rules_version = '2';
+
+// Assumed Data Model:
+//   Collection sessions/{sessionId}       -> id: string (==sessionId, <=60, immutable), day: int (1..5), time: string (<=40), hall: string (<=80), isLive: bool, speakerIds: list (<=10, unique), titleTr/En: string (<=240), descTr/En: string (<=2000)
+//   Collection speakers/{speakerId}       -> id: string (==speakerId, <=60, immutable), name: string (<=120), roleTr/En: string (<=160), org: string (<=160), country: string (<=60), flag: string (<=16), initials: string (<=4), color: string (<=40), tags: list (<=12, unique), bioTr/En: string (<=2500)
+//   Collection venues/{venueId}           -> id: string (==venueId, <=80, immutable), zoneKey: string (<=80), titleTr/En: string (<=160), badge: string (<=100), descTr/En: string (<=1500), dirTr/En: string (<=600), wifi: string (<=160), nextSessionId: string ("" or valid session ID in sessions)
+//   Collection announcements/{annId}      -> authorId: string (<=128, immutable), titleTr/En: string (<=200), bodyTr/En: string (<=2000), timeLabel: string (<=30), createdAt: timestamp (==request.time on create, immutable)
+//   Collection favorites/{favoriteId}     -> docId == ownerId + '_' + sessionId; ownerId: string (<=128, immutable), sessionId: string (<=60, must exist in sessions), createdAt: timestamp (==request.time on create, immutable)
+//   Collection badges/{userId}            -> PII-free, server-minted regId; uid: string (<=128, immutable), name: string (<=120, non-blank), org: string (<=160, non-blank), badgeCategory: enum(Attendee|Speaker|Developer|Organizer), country: string (<=80, non-blank), regId: string (^KC27-IST-[A-Z0-9]{4,10}$, immutable), updatedAt: timestamp (==request.time)
+//   Collection checkins/{checkinId}       -> docId == regId + '_' + checkinType; attendeeUid: string (<=128), regId: string (^KC27-IST-[A-Z0-9]{4,10}$), attendeeName: string (<=120), attendeeOrg: string (<=160), checkinType: enum(check-in|kit), scannedByUid: string (<=128), timeLabel: string (<=30), createdAt: timestamp (==request.time on create)
+//   Collection questions/{questionId}     -> sessionId: string (<=60, must exist in sessions), authorId: string (<=128, immutable), authorName: string (<=120, non-blank), text: string (<=1000, non-blank), votes: int (==voterIds.size(), >=0), voterIds: list (<=500, unique), approved: bool, answered: bool, pinned: bool, createdAt: timestamp (==request.time on create, immutable)
+//
+// Access Matrix:
+//   sessions, speakers, venues -> get/list: authenticated; create/update: admin (id matches docId & immutable; venue nextSessionId exists if non-empty); delete: admin
+//   announcements              -> get/list: authenticated; create/update/delete: admin (authorId & createdAt immutable)
+//   favorites                  -> get/delete: owner (resource != null); list: owner; create: owner with deterministic ID ownerId_sessionId and valid sessionId; update: denied
+//   badges                     -> get: owner or admin; list: admin only; create: server/admin only (cryptographically random regId); update: owner or admin (uid & regId immutable, Organizer preserved or admin-only); delete: admin only
+//   checkins                   -> get: admin or matching attendeeUid (resource != null); list: admin or matching attendeeUid; create: admin (deterministic ID regId_checkinType, scannedByUid == auth.uid); update: denied; delete: admin (resource != null)
+//   questions                  -> get: authenticated (resource != null, approved OR author OR admin); list: authenticated (approved OR author OR admin);
+//                                 create: authenticated (votes==0, voterIds==[], pinned==false, answered==false, approved==false unless admin, sessionId exists, createdAt==request.time);
+//                                 update: admin (only approved/pinned/answered) OR non-author authenticated peer toggling own UID vote on approved question;
+//                                 delete: admin or author (resource != null)
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated()
+        && request.auth.token.get('email', '') == 'ismail.krc@gmail.com'
+        && request.auth.token.get('email_verified', false) == true;
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isNonBlank(val, maxLen) {
+      return val is string && val.trim().size() > 0 && val.size() <= maxLen;
+    }
+
+    function isValidRegId(val) {
+      return val is string && val.size() <= 40 && val.matches('^KC27-IST-[A-Z0-9]{4,10}$');
+    }
+
+    function isValidSession(data) {
+      return hasRequiredFields(data, ['id', 'day', 'time', 'hall', 'isLive', 'speakerIds', 'titleTr', 'titleEn', 'descTr', 'descEn'])
+        && hasOnlyAllowedFields(data, ['id', 'day', 'time', 'hall', 'isLive', 'speakerIds', 'titleTr', 'titleEn', 'descTr', 'descEn'])
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 60 && data.id.matches('^[a-zA-Z0-9_-]+$')
+        && data.day is int && data.day >= 1 && data.day <= 5
+        && isNonBlank(data.time, 40)
+        && isNonBlank(data.hall, 80)
+        && data.isLive is bool
+        && data.speakerIds is list && data.speakerIds.size() <= 10 && data.speakerIds.toSet().size() == data.speakerIds.size()
+        && isNonBlank(data.titleTr, 240)
+        && isNonBlank(data.titleEn, 240)
+        && data.descTr is string && data.descTr.size() <= 2000
+        && data.descEn is string && data.descEn.size() <= 2000;
+    }
+
+    function isValidSpeaker(data) {
+      return hasRequiredFields(data, ['id', 'name', 'roleTr', 'roleEn', 'org', 'country', 'flag', 'initials', 'color', 'tags', 'bioTr', 'bioEn'])
+        && hasOnlyAllowedFields(data, ['id', 'name', 'roleTr', 'roleEn', 'org', 'country', 'flag', 'initials', 'color', 'tags', 'bioTr', 'bioEn'])
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 60 && data.id.matches('^[a-zA-Z0-9_-]+$')
+        && isNonBlank(data.name, 120)
+        && data.roleTr is string && data.roleTr.size() <= 160
+        && data.roleEn is string && data.roleEn.size() <= 160
+        && data.org is string && data.org.size() <= 160
+        && data.country is string && data.country.size() <= 60
+        && data.flag is string && data.flag.size() <= 16
+        && isNonBlank(data.initials, 4)
+        && data.color is string && data.color.size() <= 40
+        && data.tags is list && data.tags.size() <= 12 && data.tags.toSet().size() == data.tags.size()
+        && data.bioTr is string && data.bioTr.size() <= 2500
+        && data.bioEn is string && data.bioEn.size() <= 2500;
+    }
+
+    function isValidVenue(data) {
+      return hasRequiredFields(data, ['id', 'zoneKey', 'titleTr', 'titleEn', 'badge', 'descTr', 'descEn', 'dirTr', 'dirEn', 'wifi', 'nextSessionId'])
+        && hasOnlyAllowedFields(data, ['id', 'zoneKey', 'titleTr', 'titleEn', 'badge', 'descTr', 'descEn', 'dirTr', 'dirEn', 'wifi', 'nextSessionId'])
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 80 && data.id.matches('^[a-zA-Z0-9_-]+$')
+        && isNonBlank(data.zoneKey, 80)
+        && data.titleTr is string && data.titleTr.size() <= 160
+        && data.titleEn is string && data.titleEn.size() <= 160
+        && data.badge is string && data.badge.size() <= 100
+        && data.descTr is string && data.descTr.size() <= 1500
+        && data.descEn is string && data.descEn.size() <= 1500
+        && data.dirTr is string && data.dirTr.size() <= 600
+        && data.dirEn is string && data.dirEn.size() <= 600
+        && data.wifi is string && data.wifi.size() <= 160
+        && data.nextSessionId is string && data.nextSessionId.size() <= 60
+        && (data.nextSessionId == '' || data.nextSessionId.matches('^[a-zA-Z0-9_-]+$'));
+    }
+
+    function isValidAnnouncement(data) {
+      return hasRequiredFields(data, ['authorId', 'titleTr', 'titleEn', 'bodyTr', 'bodyEn', 'timeLabel', 'createdAt'])
+        && hasOnlyAllowedFields(data, ['authorId', 'titleTr', 'titleEn', 'bodyTr', 'bodyEn', 'timeLabel', 'createdAt'])
+        && isNonBlank(data.authorId, 128)
+        && isNonBlank(data.titleTr, 200)
+        && isNonBlank(data.titleEn, 200)
+        && isNonBlank(data.bodyTr, 2000)
+        && isNonBlank(data.bodyEn, 2000)
+        && isNonBlank(data.timeLabel, 30)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidFavorite(data) {
+      return hasRequiredFields(data, ['ownerId', 'sessionId', 'createdAt'])
+        && hasOnlyAllowedFields(data, ['ownerId', 'sessionId', 'createdAt'])
+        && isNonBlank(data.ownerId, 128)
+        && data.sessionId is string && data.sessionId.size() > 0 && data.sessionId.size() <= 60 && data.sessionId.matches('^[a-zA-Z0-9_-]+$')
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBadge(data) {
+      return hasRequiredFields(data, ['uid', 'name', 'org', 'badgeCategory', 'country', 'regId', 'updatedAt'])
+        && hasOnlyAllowedFields(data, ['uid', 'name', 'org', 'badgeCategory', 'country', 'regId', 'updatedAt'])
+        && isNonBlank(data.uid, 128)
+        && isNonBlank(data.name, 120)
+        && isNonBlank(data.org, 160)
+        && data.badgeCategory in ['Attendee', 'Speaker', 'Developer', 'Organizer']
+        && isNonBlank(data.country, 80)
+        && isValidRegId(data.regId)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCheckin(data) {
+      return hasRequiredFields(data, ['attendeeUid', 'regId', 'attendeeName', 'attendeeOrg', 'checkinType', 'scannedByUid', 'timeLabel', 'createdAt'])
+        && hasOnlyAllowedFields(data, ['attendeeUid', 'regId', 'attendeeName', 'attendeeOrg', 'checkinType', 'scannedByUid', 'timeLabel', 'createdAt'])
+        && isNonBlank(data.attendeeUid, 128)
+        && isValidRegId(data.regId)
+        && isNonBlank(data.attendeeName, 120)
+        && isNonBlank(data.attendeeOrg, 160)
+        && data.checkinType in ['check-in', 'kit']
+        && isNonBlank(data.scannedByUid, 128)
+        && isNonBlank(data.timeLabel, 30)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidQuestion(data) {
+      return hasRequiredFields(data, ['sessionId', 'authorId', 'authorName', 'text', 'votes', 'voterIds', 'approved', 'answered', 'pinned', 'createdAt'])
+        && hasOnlyAllowedFields(data, ['sessionId', 'authorId', 'authorName', 'text', 'votes', 'voterIds', 'approved', 'answered', 'pinned', 'createdAt'])
+        && data.sessionId is string && data.sessionId.size() > 0 && data.sessionId.size() <= 60 && data.sessionId.matches('^[a-zA-Z0-9_-]+$')
+        && isNonBlank(data.authorId, 128)
+        && isNonBlank(data.authorName, 120)
+        && isNonBlank(data.text, 1000)
+        && data.votes is int && data.votes >= 0
+        && data.voterIds is list && data.voterIds.size() <= 500 && data.voterIds.toSet().size() == data.voterIds.size()
+        && data.votes == data.voterIds.size()
+        && data.approved is bool
+        && data.answered is bool
+        && data.pinned is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidVoteToggle() {
+      let addVote = !(request.auth.uid in resource.data.voterIds)
+        && request.resource.data.voterIds.size() == resource.data.voterIds.size() + 1
+        && request.resource.data.voterIds.size() == request.resource.data.voterIds.toSet().size()
+        && request.resource.data.voterIds.toSet() == resource.data.voterIds.toSet().union([request.auth.uid].toSet())
+        && request.resource.data.votes == resource.data.votes + 1;
+      let removeVote = (request.auth.uid in resource.data.voterIds)
+        && request.resource.data.voterIds.size() == resource.data.voterIds.size() - 1
+        && request.resource.data.voterIds.size() == request.resource.data.voterIds.toSet().size()
+        && request.resource.data.voterIds.toSet() == resource.data.voterIds.toSet().difference([request.auth.uid].toSet())
+        && request.resource.data.votes >= 0
+        && request.resource.data.votes == resource.data.votes - 1;
+      return addVote || removeVote;
+    }
+
+    match /sessions/{sessionId} {
+      allow get, list: if isAuthenticated();
+      allow create: if isAdmin() && isValidSession(request.resource.data) && request.resource.data.id == sessionId;
+      allow update: if isAdmin() && isValidSession(request.resource.data) && areImmutableFieldsUnchanged(['id']);
+      allow delete: if isAdmin();
+    }
+
+    match /speakers/{speakerId} {
+      allow get, list: if isAuthenticated();
+      allow create: if isAdmin() && isValidSpeaker(request.resource.data) && request.resource.data.id == speakerId;
+      allow update: if isAdmin() && isValidSpeaker(request.resource.data) && areImmutableFieldsUnchanged(['id']);
+      allow delete: if isAdmin();
+    }
+
+    match /venues/{venueId} {
+      allow get, list: if isAuthenticated();
+      allow create: if isAdmin()
+        && isValidVenue(request.resource.data)
+        && request.resource.data.id == venueId
+        && (request.resource.data.nextSessionId == ''
+          || exists(/databases/$(database)/documents/sessions/$(request.resource.data.nextSessionId)));
+      allow update: if isAdmin()
+        && isValidVenue(request.resource.data)
+        && areImmutableFieldsUnchanged(['id'])
+        && (request.resource.data.nextSessionId == ''
+          || exists(/databases/$(database)/documents/sessions/$(request.resource.data.nextSessionId)));
+      allow delete: if isAdmin();
+    }
+
+    match /announcements/{announcementId} {
+      allow get, list: if isAuthenticated();
+      allow create: if isAdmin()
+        && isValidAnnouncement(request.resource.data)
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update: if isAdmin()
+        && isValidAnnouncement(request.resource.data)
+        && areImmutableFieldsUnchanged(['authorId', 'createdAt']);
+      allow delete: if isAdmin();
+    }
+
+    match /favorites/{favoriteId} {
+      allow get, delete: if isAuthenticated() && resource != null && resource.data.ownerId == request.auth.uid;
+      allow list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && isValidFavorite(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && favoriteId == request.auth.uid + '_' + request.resource.data.sessionId
+        && request.resource.data.createdAt == request.time
+        && exists(/databases/$(database)/documents/sessions/$(request.resource.data.sessionId));
+      allow update: if false;
+    }
+
+    match /badges/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
+      // Badge creation & random regId minting happen server-side via verified Admin SDK endpoint (/api/badge/ensure)
+      allow create: if isAdmin()
+        && isValidBadge(request.resource.data)
+        && request.resource.data.uid == userId
+        && request.resource.data.updatedAt == request.time;
+      allow update: if (isOwner(userId) || isAdmin())
+        && isValidBadge(request.resource.data)
+        && areImmutableFieldsUnchanged(['uid', 'regId'])
+        && request.resource.data.updatedAt == request.time
+        && (request.resource.data.badgeCategory in ['Attendee', 'Speaker', 'Developer']
+          || request.resource.data.badgeCategory == resource.data.get('badgeCategory', '')
+          || isAdmin());
+      allow delete: if isAdmin();
+    }
+
+    match /checkins/{checkinId} {
+      allow get: if isAuthenticated() && resource != null
+        && (isAdmin() || resource.data.attendeeUid == request.auth.uid);
+      allow list: if isAuthenticated()
+        && (isAdmin() || resource.data.attendeeUid == request.auth.uid);
+      allow create: if isAdmin()
+        && isValidCheckin(request.resource.data)
+        && checkinId == request.resource.data.regId + '_' + request.resource.data.checkinType
+        && request.resource.data.scannedByUid == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && resource != null;
+    }
+
+    match /questions/{questionId} {
+      allow get: if isAuthenticated() && resource != null
+        && (resource.data.approved == true || resource.data.authorId == request.auth.uid || isAdmin());
+      allow list: if isAuthenticated()
+        && (resource.data.approved == true || resource.data.authorId == request.auth.uid || isAdmin());
+      allow create: if isAuthenticated()
+        && isValidQuestion(request.resource.data)
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.votes == 0
+        && request.resource.data.voterIds.size() == 0
+        && request.resource.data.pinned == false
+        && request.resource.data.answered == false
+        && (request.resource.data.approved == false || isAdmin())
+        && request.resource.data.createdAt == request.time
+        && exists(/databases/$(database)/documents/sessions/$(request.resource.data.sessionId));
+      allow update: if isAuthenticated()
+        && isValidQuestion(request.resource.data)
+        && (
+          (isAdmin()
+            && areImmutableFieldsUnchanged(['authorId', 'sessionId', 'createdAt', 'votes', 'voterIds'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['approved', 'pinned', 'answered']))
+          || (resource.data.approved == true
+            && request.auth.uid != resource.data.authorId
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['voterIds', 'votes'])
+            && isValidVoteToggle())
+        );
+      allow delete: if isAuthenticated() && resource != null
+        && (isAdmin() || resource.data.authorId == request.auth.uid);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

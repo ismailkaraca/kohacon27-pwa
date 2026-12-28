@@ -1,0 +1,44 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.map-zone {
+  transition: all 0.2s ease;
+  cursor: pointer;
+}
+.map-zone:hover rect,
+.map-zone:hover polygon {
+  filter: brightness(0.95);
+}
+.map-zone.active-zone rect,
+.map-zone.active-zone polygon {
+  stroke: #2e7d32;
+  stroke-width: 3.5;
+  fill: #d7ecd9;
+}
+.map-zone.active-zone text {
+  fill: #1b5e20;
+  font-weight: 700;
+}
+
+@keyframes pulse-dot {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.4);
+    opacity: 0.45;
+  }
+}
+.live-dot {
+  animation: pulse-dot 1.5s infinite ease-in-out;
+}

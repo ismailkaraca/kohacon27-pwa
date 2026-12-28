@@ -1,0 +1,588 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+import { initializeApp, getApps } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
+import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const configPath = path.join(__dirname, 'firebase-applet-config.json');
+const firebaseConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+
+const adminApp = getApps().length
+  ? getApps()[0]
+  : initializeApp({ projectId: firebaseConfig.projectId });
+
+const adminAuth = getAuth(adminApp);
+const db = getFirestore(adminApp, firebaseConfig.firestoreDatabaseId);
+
+const SEED_SPEAKERS = [
+  {
+    id: 'spk-1',
+    name: 'Dr. Ahmet Demir',
+    roleTr: 'Kütüphane Sistemleri Daire Başkanı',
+    roleEn: 'Head of Library Systems',
+    org: 'T.C. Kültür ve Turizm Bakanlığı (KYGM)',
+    country: 'TR',
+    flag: '🇹🇷',
+    initials: 'AD',
+    color: 'bg-koha-600',
+    tags: ['National Scale', 'Koha Architecture', 'Public Libraries'],
+    bioTr:
+      "Türkiye genelindeki 1.300'den fazla halk kütüphanesinin tek bir Koha otomasyon mimarisinde birleştirilmesi ve ölçeklenebilir açık kaynak dönüşümü süreçlerini yönetmektedir.",
+    bioEn:
+      'Leads the nationwide Koha ILS architecture unifying over 1,300 public libraries across Türkiye under the Directorate General for Libraries and Publications (KYGM).',
+  },
+  {
+    id: 'spk-2',
+    name: 'Aroha Williams',
+    roleTr: 'Koha Çekirdek Geliştirici',
+    roleEn: 'Koha Core Developer & Release Maintainer',
+    org: 'Catalyst Open Source',
+    country: 'NZ',
+    flag: '🇳🇿',
+    initials: 'AW',
+    color: 'bg-bosphorus-600',
+    tags: ['Core Dev', 'Elasticsearch', 'Performance'],
+    bioTr:
+      'Koha açık kaynak topluluğunda 10 yılı aşkın süredir sürüm yönetimi, Elasticsearch indeksleme performansı ve erişilebilirlik iyileştirmeleri üzerine çalışmaktadır.',
+    bioEn:
+      'Over a decade contributing to Koha release maintenance, high-throughput Elasticsearch indexing, and OPAC accessibility.',
+  },
+  {
+    id: 'spk-3',
+    name: 'Lukas Lindner',
+    roleTr: 'API & Entegrasyon Mimarı',
+    roleEn: 'REST API & Integrations Architect',
+    org: 'LMSCloud Europe',
+    country: 'DE',
+    flag: '🇩🇪',
+    initials: 'LL',
+    color: 'bg-slate-700',
+    tags: ['REST API', 'OpenAPI', 'Microservices'],
+    bioTr:
+      'Koha REST API standartları, OpenAPI dokümantasyonu ve üçüncü parti keşif sistemleri ile gerçek zamanlı entegrasyonlar geliştirmektedir.',
+    bioEn:
+      'Specializes in Koha REST API standards, OpenAPI specifications, and modern discovery layer integrations.',
+  },
+  {
+    id: 'spk-4',
+    name: 'Zeynep Kaya',
+    roleTr: 'Kıdemli Kataloglama & MARC21 Uzmanı',
+    roleEn: 'Senior Cataloging & Metadata Specialist',
+    org: 'Rami Kütüphanesi',
+    country: 'TR',
+    flag: '🇹🇷',
+    initials: 'ZK',
+    color: 'bg-emerald-700',
+    tags: ['MARC21', 'RDA', 'Linked Data'],
+    bioTr:
+      'Rami Kütüphanesi bünyesinde RDA standartları, otorite kayıtları ve Koha kataloglama iş akışlarının modernizasyonu üzerine çalışmalar yürütmektedir.',
+    bioEn:
+      'Focuses on RDA cataloging workflows, authority control, and Linked Open Data adoption at Rami Library.',
+  },
+  {
+    id: 'spk-5',
+    name: 'Tomasz Kowalski',
+    roleTr: 'QA Ekibi & Hackfest Koordinatörü',
+    roleEn: 'QA Team Lead & Hackfest Coordinator',
+    org: 'OpenLib Polska',
+    country: 'PL',
+    flag: '🇵🇱',
+    initials: 'TK',
+    color: 'bg-amber-600',
+    tags: ['QA', 'Bugzilla', 'Hackfest'],
+    bioTr:
+      'Koha Bugzilla kalite güvence (QA) süreçleri, yeni geliştiricilerin topluluğa kazandırılması ve uluslararası Hackfest organizasyonlarında aktif rol almaktadır.',
+    bioEn:
+      'Coordinates Koha QA workflows, mentors new contributors on Bugzilla patch testing, and facilitates international Hackfest sprints.',
+  },
+];
+
+const SEED_SESSIONS = [
+  {
+    id: 'ses-1',
+    day: 1,
+    time: '09:30 – 10:45',
+    hall: 'F1 Main Auditorium',
+    isLive: true,
+    speakerIds: ['spk-1'],
+    titleTr: "Açılış Töreni & Türkiye'nin 1.300+ Halk Kütüphanesi Koha Mimarisi",
+    titleEn: "Opening Ceremony & Türkiye's 1,300+ Public Libraries Koha Architecture",
+    descTr:
+      'KYGM ev sahipliğinde KohaCon27 açılışı ve dünyanın en büyük ulusal Koha kurulumlarından birinin teknik hikayesi.',
+    descEn:
+      "Official KohaCon27 welcome by KYGM and architectural deep-dive into one of the world's largest national Koha deployments.",
+  },
+  {
+    id: 'ses-2',
+    day: 1,
+    time: '11:15 – 12:15',
+    hall: 'F1 Main Auditorium',
+    isLive: false,
+    speakerIds: ['spk-2'],
+    titleTr: 'Yüksek Ölçekte Elasticsearch ve Koha Performans Optimizasyonu',
+    titleEn: 'Elasticsearch & Koha Performance at Scale',
+    descTr: 'Milyonlarca bibliyografik kayıtta arama gecikmesini düşürme ve indeksleme stratejileri.',
+    descEn: 'Indexing strategies and query tuning for multi-million bibliographic record catalogs.',
+  },
+  {
+    id: 'ses-3',
+    day: 1,
+    time: '14:00 – 15:30',
+    hall: 'Rami Courtyard',
+    isLive: false,
+    speakerIds: ['spk-4'],
+    titleTr: 'Hoş Geldiniz Kahvesi & Rami Kütüphanesi Tarihi Avlu Turu',
+    titleEn: 'Welcome Coffee & Guided Rami Library Courtyard Tour',
+    descTr: "Rami Kışlası'ndan modern kültür kampüsüne dönüşüm ve katılımcılar arası tanışma.",
+    descEn: 'Networking over Turkish coffee and a guided tour of the historic Rami Library courtyard.',
+  },
+  {
+    id: 'ses-4',
+    day: 2,
+    time: '10:00 – 11:00',
+    hall: 'F1 Main Auditorium',
+    isLive: false,
+    speakerIds: ['spk-3'],
+    titleTr: 'Koha REST API & Modern Kurumsal Entegrasyonlar',
+    titleEn: 'Koha REST API & Modern Integrations',
+    descTr: 'OpenAPI ile mobil uygulamalar, e-devlet kimlik doğrulama ve harici servis bağlantıları.',
+    descEn: "Building mobile apps, SSO gateways, and external service connectors using Koha's REST API.",
+  },
+  {
+    id: 'ses-5',
+    day: 2,
+    time: '11:30 – 12:30',
+    hall: 'F2 Seminar Hall',
+    isLive: false,
+    speakerIds: ['spk-4'],
+    titleTr: "Koha'da RDA, Otorite Kayıtları ve Bağlı Açık Veri (Linked Data)",
+    titleEn: 'RDA, Authority Control & Linked Open Data in Koha',
+    descTr: 'Kataloglama kalitesini artıran pratik iş akışları ve çok dilli otorite yönetimi.',
+    descEn: 'Practical workflows for multilingual authority management and Linked Data readiness.',
+  },
+  {
+    id: 'ses-6',
+    day: 3,
+    time: '10:30 – 12:00',
+    hall: 'F1 Main Auditorium',
+    isLive: false,
+    speakerIds: ['spk-2', 'spk-3', 'spk-5'],
+    titleTr: 'Topluluk Kısa Sunumları (Community Lightning Talks)',
+    titleEn: 'Community Lightning Talks (5-Min Demos)',
+    descTr: 'Dünyanın dört bir yanından kütüphaneci ve geliştiricilerin 5 dakikalık hızlı proje sunumları.',
+    descEn: 'Fast-paced 5-minute showcases of plugins, OPAC themes, and library stories from global attendees.',
+  },
+  {
+    id: 'ses-7',
+    day: 4,
+    time: '09:30 – 17:00',
+    hall: 'Hackfest Lab',
+    isLive: false,
+    speakerIds: ['spk-5', 'spk-2'],
+    titleTr: 'Hackfest 1. Gün: Hata Avı (Bug Squashing) & Yama Testi',
+    titleEn: 'Hackfest Day 1: Bug Squashing & Patch Testing Sprint',
+    descTr: 'Koha Testing Docker kurulumu, Bugzilla sign-off eğitimi ve canlı kod geliştirme masaları.',
+    descEn: 'Hands-on Koha Testing Docker setup, Bugzilla sign-off mentoring, and collaborative coding tables.',
+  },
+  {
+    id: 'ses-8',
+    day: 5,
+    time: '14:30 – 16:00',
+    hall: 'F1 Main Auditorium',
+    isLive: false,
+    speakerIds: ['spk-1', 'spk-5'],
+    titleTr: 'Hackfest Çıktıları, KohaCon28 Duyurusu ve Kapanış',
+    titleEn: 'Hackfest Demos, KohaCon28 Handover & Closing Ceremony',
+    descTr: 'İki günde tamamlanan yamaların sunumu ve İstanbul kapanış konuşması.',
+    descEn: 'Showcase of merged patches, community awards, and official closing of KohaCon27 İstanbul.',
+  },
+];
+
+const SEED_VENUES = [
+  {
+    id: 'f1-main-auditorium',
+    zoneKey: 'F1 Main Auditorium',
+    titleTr: 'F1 Büyük Salon (Ana Oditoryum)',
+    titleEn: 'F1 Main Auditorium',
+    badge: '500 Kişi • Doğu Kanadı',
+    descTr:
+      'Açılış töreni, ana konuşmalar, paneller ve kapanış oturumlarının gerçekleştiği ana konferans salonu. Simultane çeviri (TR/EN) desteklidir.',
+    descEn:
+      'Main conference hall for keynotes, panels, and ceremonies. Simultaneous interpretation (TR/EN) headsets available at the entrance.',
+    dirTr: "Ana kapıdan girip Orta Avlu'yu sağınızdan takip ederek 80 metre ilerleyin (Doğu Kanadı Girişi).",
+    dirEn: 'Enter the main gate and walk 80m along the right side of the Central Courtyard (East Wing).',
+    wifi: 'KohaCon27_Guest • Engelsiz Erişim / Wheelchair Accessible',
+    nextSessionId: 'ses-1',
+  },
+  {
+    id: 'f2-seminar-hall',
+    zoneKey: 'F2 Seminar Hall',
+    titleTr: 'F2 Seminer Salonu',
+    titleEn: 'F2 Seminar Hall',
+    badge: '120 Kişi • Kuzey Kanadı',
+    descTr: 'Kataloglama, MARC21, RDA ve kütüphane yönetimi odaklı paralel oturumlar için tasarlanmış salon.',
+    descEn: 'Dedicated hall for parallel tracks covering cataloging, MARC21, RDA, and library administration.',
+    dirTr: "Orta Avlu'nun kuzey yürüyüş yolundan düz ilerleyin, F2 tabelasını takip edin.",
+    dirEn: 'Follow the northern courtyard walkway straight ahead to the F2 entrance.',
+    wifi: 'KohaCon27_Guest • Asansör & Rampa Mevcut',
+    nextSessionId: 'ses-5',
+  },
+  {
+    id: 'hackfest-lab',
+    zoneKey: 'Hackfest Lab',
+    titleTr: 'Hackfest Laboratuvarı',
+    titleEn: 'Hackfest Lab',
+    badge: '150 Kişi • Batı Kanadı',
+    descTr:
+      '26–27 Ağustos Hackfest günleri boyunca yüksek hızlı fiber internet, masa prizleri ve grup çalışma masaları ile donatılmış alan.',
+    descEn:
+      'Equipped with high-speed fiber Wi-Fi, power strips at every table, and collaborative sprint pods for Hackfest days.',
+    dirTr: 'Ana kapıdan girdikten sonra sol kanat koridorunu 60 metre takip edin.',
+    dirEn: 'From the main gate, follow the West Wing corridor for 60 meters.',
+    wifi: 'KohaCon27_Hackfest (5GHz) • Power Strips Ready',
+    nextSessionId: 'ses-7',
+  },
+  {
+    id: 'rami-courtyard',
+    zoneKey: 'Rami Courtyard',
+    titleTr: 'Rami Orta Avlu (Millet Bahçesi)',
+    titleEn: 'Rami Central Courtyard',
+    badge: 'Açık Hava • Merkez',
+    descTr:
+      "Tarihi Rami Kışlası'nın kalbindeki geniş yeşil avlu. Açık hava networking, toplu fotoğraf çekimi ve dinlenme alanı.",
+    descEn:
+      'Iconic historic green courtyard at the heart of Rami Library. Used for outdoor networking, group photos, and breaks.',
+    dirTr: 'Kayıt masasının hemen arkasındaki kemerli geçitten doğrudan ulaşabilirsiniz.',
+    dirEn: 'Directly accessible through the arched passage behind the Registration Desk.',
+    wifi: 'KohaCon27_Guest • Açık Alan / Open Air',
+    nextSessionId: 'ses-3',
+  },
+  {
+    id: 'registration-desk',
+    zoneKey: 'Registration Desk',
+    titleTr: 'Kayıt & QR Check-in Masası',
+    titleEn: 'Registration & QR Check-in Desk',
+    badge: 'Güney Ana Giriş',
+    descTr: 'QR yaka kartı doğrulama, konferans çantası teslimi ve uluslararası katılımcı karşılama noktası.',
+    descEn: 'QR badge scanning, conference swag kit pickup, and attendee welcome desk.',
+    dirTr: "Rami Kütüphanesi Ana Giriş Kapısı'nın hemen iç kısmında yer alır.",
+    dirEn: 'Located immediately inside the Rami Library Main Entrance Gate.',
+    wifi: '08:30 – 17:30 Açık / Open Daily',
+    nextSessionId: '',
+  },
+  {
+    id: 'coffee-tea-lounge',
+    zoneKey: 'Coffee & Tea Lounge',
+    titleTr: 'Kahve & Çay İkram Alanı',
+    titleEn: 'Coffee & Tea Lounge',
+    badge: 'Doğu Avlu Kenarı',
+    descTr: 'Oturum aralarında Türk kahvesi, çay, soğuk içecekler ve geleneksel ikramların sunulduğu buluşma alanı.',
+    descEn: 'Turkish coffee, tea, refreshments, and snacks served during all conference breaks.',
+    dirTr: 'F1 Büyük Salon çıkışının hemen karşısında, avlu kenarındadır.',
+    dirEn: 'Directly across from the F1 Main Auditorium exit facing the courtyard.',
+    wifi: 'Gün boyu ikram / All-day refreshments',
+    nextSessionId: '',
+  },
+  {
+    id: 'prayer-room',
+    zoneKey: 'Prayer Room',
+    titleTr: 'Mescit & Dinlenme',
+    titleEn: 'Prayer Room (Mescit)',
+    badge: 'Batı Kanadı',
+    descTr: 'Kadın ve erkek katılımcılar için ayrı abdesthane ve sessiz ibadet alanı.',
+    descEn: 'Quiet prayer rooms with ablution facilities for male and female attendees.',
+    dirTr: 'Hackfest Lab yanındaki iç koridordan 20 metre ileride.',
+    dirEn: '20 meters past the Hackfest Lab along the inner corridor.',
+    wifi: 'Sessiz Alan / Quiet Zone',
+    nextSessionId: '',
+  },
+  {
+    id: 'info-desk',
+    zoneKey: 'Info Desk',
+    titleTr: 'Danışma & Ulaşım Masası',
+    titleEn: 'Info & Shuttle Desk',
+    badge: 'Güney Kanadı',
+    descTr: 'İstanbul ulaşım kartı, servis (shuttle) saatleri, şehir turu ve acil destek bilgileri.',
+    descEn: 'Shuttle bus schedules, Istanbulkart transit help, city tips, and accessibility support.',
+    dirTr: "Kayıt Masası'nın hemen sağında yer alır.",
+    dirEn: 'Located immediately to the right of the Registration Desk.',
+    wifi: 'TR / EN Destek / Bilingual Staff',
+    nextSessionId: '',
+  },
+];
+
+const SEED_ANNOUNCEMENTS = [
+  {
+    id: 'ann-1',
+    authorId: 'system_seed',
+    titleTr: "Rami Kütüphanesi'ne Hoş Geldiniz!",
+    titleEn: 'Welcome to Rami Library, İstanbul!',
+    bodyTr:
+      'KohaCon27 başladı! Resmi program ve güncellemeler için kohacon27.ktb.gov.tr adresini de takip edebilirsiniz.',
+    bodyEn: 'Welcome to KohaCon27! Check this feed or kohacon27.ktb.gov.tr for live updates.',
+    timeLabel: '08:45',
+  },
+  {
+    id: 'ann-2',
+    authorId: 'system_seed',
+    titleTr: 'Konferans Wi-Fi & Servis Bilgileri',
+    titleEn: 'Conference Wi-Fi & Shuttle Bus Times',
+    bodyTr:
+      "Wi-Fi Ağı: KohaCon27_Guest • Şifre: Rami2027. Taksim ve Eminönü servisleri 17:45'te ana kapıdan kalkacaktır.",
+    bodyEn:
+      'Wi-Fi: KohaCon27_Guest • Pass: Rami2027. Evening shuttles to Taksim & Eminönü depart at 17:45 from the Main Gate.',
+    timeLabel: '09:10',
+  },
+  {
+    id: 'ann-3',
+    authorId: 'system_seed',
+    titleTr: 'Hackfest Kayıt ve Masa Seçimi',
+    titleEn: 'Hackfest Registration & Table Sign-up',
+    bodyTr:
+      '26–27 Ağustos Hackfest günleri için çalışma masası tercihlerinizi Danışma Masasına iletebilirsiniz.',
+    bodyEn: 'Please confirm your Hackfest sprint table at the Info Desk before Wednesday 16:00.',
+    timeLabel: '10:00',
+  },
+];
+
+const SEED_QUESTIONS = [
+  {
+    id: 'q-seed-1',
+    sessionId: 'ses-1',
+    authorId: 'system_seed',
+    authorName: 'Lukas L.',
+    text: 'How are regional backups and failover handled across 1,300+ public libraries in Türkiye?',
+    votes: 0,
+    voterIds: [],
+    approved: true,
+    answered: false,
+    pinned: true,
+  },
+  {
+    id: 'q-seed-2',
+    sessionId: 'ses-1',
+    authorId: 'system_seed',
+    authorName: 'Merve K.',
+    text: 'Ulusal Koha kurulumunda Elasticsearch sürüm yükseltmeleri kesintisiz nasıl yapılıyor?',
+    votes: 0,
+    voterIds: [],
+    approved: true,
+    answered: true,
+    pinned: false,
+  },
+  {
+    id: 'q-seed-3',
+    sessionId: 'ses-1',
+    authorId: 'system_seed',
+    authorName: 'Anonim',
+    text: 'Hackfest günleri için önceden Docker imajını indirmemiz gerekiyor mu?',
+    votes: 0,
+    voterIds: [],
+    approved: false,
+    answered: false,
+    pinned: false,
+  },
+];
+
+let seedPromise = null;
+async function ensureSeedData() {
+  if (!seedPromise) {
+    seedPromise = (async () => {
+      const marker = await db.collection('sessions').doc('ses-1').get();
+      if (marker.exists) return;
+
+      const batch = db.batch();
+      for (const sp of SEED_SPEAKERS) {
+        batch.set(db.collection('speakers').doc(sp.id), sp);
+      }
+      for (const s of SEED_SESSIONS) {
+        batch.set(db.collection('sessions').doc(s.id), s);
+      }
+      for (const v of SEED_VENUES) {
+        batch.set(db.collection('venues').doc(v.id), v);
+      }
+      SEED_ANNOUNCEMENTS.forEach(({ id, ...data }) => {
+        batch.set(db.collection('announcements').doc(id), {
+          ...data,
+          createdAt: FieldValue.serverTimestamp(),
+        });
+      });
+      SEED_QUESTIONS.forEach(({ id, ...data }) => {
+        batch.set(db.collection('questions').doc(id), {
+          ...data,
+          createdAt: FieldValue.serverTimestamp(),
+        });
+      });
+      await batch.commit();
+      console.log('Seeded initial KohaCon27 conference collections.');
+    })().catch((err) => {
+      seedPromise = null;
+      console.error('Seed failed:', err);
+    });
+  }
+  return seedPromise;
+}
+
+const app = express();
+app.use(express.json());
+
+let bootstrapCache = null;
+let bootstrapCachedAt = 0;
+const CACHE_TTL_MS = 15_000;
+
+function serializeDoc(docSnap) {
+  const data = docSnap.data();
+  const out = { id: docSnap.id, ...data };
+  if (out.createdAt && typeof out.createdAt.toMillis === 'function') {
+    out.createdAt = out.createdAt.toMillis();
+  }
+  if (out.updatedAt && typeof out.updatedAt.toMillis === 'function') {
+    out.updatedAt = out.updatedAt.toMillis();
+  }
+  return out;
+}
+
+async function generateUniqueRegId() {
+  for (let i = 0; i < 5; i++) {
+    const candidate = `KC27-IST-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
+    const snap = await db.collection('badges').where('regId', '==', candidate).limit(1).get();
+    if (snap.empty) return candidate;
+  }
+  throw new Error('reg_id_generation_exhausted');
+}
+
+app.get('/api/health', (_req, res) => {
+  res.json({ status: 'ok', service: 'kohacon27-pwa' });
+});
+
+app.post('/api/badge/ensure', async (req, res) => {
+  const authHeader = req.headers.authorization || '';
+  if (!authHeader.startsWith('Bearer ')) {
+    return res.status(401).json({ error: 'Missing Authorization token.' });
+  }
+  const idToken = authHeader.slice(7).trim();
+  if (!idToken) {
+    return res.status(401).json({ error: 'Empty Authorization token.' });
+  }
+
+  let decoded;
+  try {
+    decoded = await adminAuth.verifyIdToken(idToken, true);
+  } catch (err) {
+    console.error('Auth verification error:', err);
+    return res.status(401).json({ error: 'Invalid or revoked ID token.' });
+  }
+
+  try {
+    const uid = decoded.uid;
+    const isVerifiedAdmin =
+      decoded.email === 'ismail.krc@gmail.com' && decoded.email_verified === true;
+    const badgeRef = db.collection('badges').doc(uid);
+
+    const existing = await badgeRef.get();
+    if (existing.exists) {
+      return res.json(serializeDoc(existing));
+    }
+
+    const displayName =
+      String(decoded.name || 'KohaCon27 Attendee').trim().slice(0, 120) || 'KohaCon27 Attendee';
+    const regId = await generateUniqueRegId();
+    const docData = {
+      uid,
+      name: displayName,
+      org: 'Koha Community',
+      badgeCategory: isVerifiedAdmin ? 'Organizer' : 'Attendee',
+      country: 'Türkiye',
+      regId,
+      updatedAt: FieldValue.serverTimestamp(),
+    };
+    await badgeRef.create(docData);
+    const created = await badgeRef.get();
+    return res.status(201).json(serializeDoc(created));
+  } catch (err) {
+    if (err && typeof err === 'object' && 'code' in err && err.code === 6) {
+      try {
+        const existing = await db.collection('badges').doc(decoded.uid).get();
+        if (existing.exists) return res.json(serializeDoc(existing));
+      } catch {
+        // fall through to 503
+      }
+    }
+    console.error('Badge init storage error:', err);
+    return res.status(503).json({ error: 'Unable to initialize badge right now.' });
+  }
+});
+
+app.get('/api/public/bootstrap', async (_req, res) => {
+  try {
+    await ensureSeedData();
+    const now = Date.now();
+    if (bootstrapCache && now - bootstrapCachedAt < CACHE_TTL_MS) {
+      return res.json(bootstrapCache);
+    }
+
+    const [sessionsSnap, speakersSnap, venuesSnap, annSnap, qSnap] = await Promise.all([
+      db.collection('sessions').get(),
+      db.collection('speakers').get(),
+      db.collection('venues').get(),
+      db.collection('announcements').get(),
+      db.collection('questions').where('approved', '==', true).get(),
+    ]);
+
+    const sessions = sessionsSnap.docs
+      .map(serializeDoc)
+      .sort((a, b) => a.day - b.day || String(a.time).localeCompare(String(b.time)));
+    const speakers = speakersSnap.docs
+      .map(serializeDoc)
+      .sort((a, b) => String(a.id).localeCompare(String(b.id)));
+    const venues = venuesSnap.docs
+      .map(serializeDoc)
+      .sort((a, b) => String(a.id).localeCompare(String(b.id)));
+    const announcements = annSnap.docs
+      .map(serializeDoc)
+      .map(({ authorId: _omit, ...rest }) => ({ ...rest, authorId: '' }))
+      .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+    const questions = qSnap.docs
+      .map(serializeDoc)
+      .map(({ authorId: _omitAuthor, voterIds: _omitVoters, ...rest }) => ({
+        ...rest,
+        authorId: '',
+        voterIds: [],
+      }))
+      .sort((a, b) => {
+        if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+        return Number(b.votes || 0) - Number(a.votes || 0);
+      });
+
+    bootstrapCache = { sessions, speakers, venues, announcements, questions };
+    bootstrapCachedAt = now;
+    return res.json(bootstrapCache);
+  } catch (err) {
+    console.error('Bootstrap error:', err);
+    return res.status(503).json({ error: 'Unable to load conference data right now.' });
+  }
+});
+
+const distDir = path.join(__dirname, 'dist');
+app.use(express.static(distDir, { maxAge: '1h' }));
+
+app.get('*', (req, res) => {
+  if (req.path.startsWith('/api/')) {
+    return res.status(404).json({ error: 'Not found' });
+  }
+  return res.sendFile(path.join(distDir, 'index.html'));
+});
+
+const port = Number(process.env.PORT) || 8080;
+const host = process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1';
+
+app.listen(port, host, () => {
+  console.log(`KohaCon27 server listening at http://localhost:${port}`);
+  void ensureSeedData();
+});

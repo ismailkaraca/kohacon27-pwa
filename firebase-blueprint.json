@@ -1,0 +1,146 @@
+{
+  "entities": {
+    "Session": {
+      "title": "Conference Session",
+      "description": "KohaCon27 İstanbul scheduled conference or Hackfest session",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 60, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "day": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "time": { "type": "string", "maxLength": 40 },
+        "hall": { "type": "string", "maxLength": 80 },
+        "isLive": { "type": "boolean" },
+        "speakerIds": { "type": "array", "maxItems": 10 },
+        "titleTr": { "type": "string", "maxLength": 240 },
+        "titleEn": { "type": "string", "maxLength": 240 },
+        "descTr": { "type": "string", "maxLength": 2000 },
+        "descEn": { "type": "string", "maxLength": 2000 }
+      },
+      "required": ["id", "day", "time", "hall", "isLive", "speakerIds", "titleTr", "titleEn", "descTr", "descEn"]
+    },
+    "Speaker": {
+      "title": "Speaker",
+      "description": "Conference speaker profile",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 60, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "roleTr": { "type": "string", "maxLength": 160 },
+        "roleEn": { "type": "string", "maxLength": 160 },
+        "org": { "type": "string", "maxLength": 160 },
+        "country": { "type": "string", "maxLength": 60 },
+        "flag": { "type": "string", "maxLength": 16 },
+        "initials": { "type": "string", "maxLength": 4 },
+        "color": { "type": "string", "maxLength": 40 },
+        "tags": { "type": "array", "maxItems": 12 },
+        "bioTr": { "type": "string", "maxLength": 2500 },
+        "bioEn": { "type": "string", "maxLength": 2500 }
+      },
+      "required": ["id", "name", "roleTr", "roleEn", "org", "country", "flag", "initials", "color", "tags", "bioTr", "bioEn"]
+    },
+    "VenueZone": {
+      "title": "Venue Zone",
+      "description": "Rami Library interactive floor plan hall or facility",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "zoneKey": { "type": "string", "maxLength": 80 },
+        "titleTr": { "type": "string", "maxLength": 160 },
+        "titleEn": { "type": "string", "maxLength": 160 },
+        "badge": { "type": "string", "maxLength": 100 },
+        "descTr": { "type": "string", "maxLength": 1500 },
+        "descEn": { "type": "string", "maxLength": 1500 },
+        "dirTr": { "type": "string", "maxLength": 600 },
+        "dirEn": { "type": "string", "maxLength": 600 },
+        "wifi": { "type": "string", "maxLength": 160 },
+        "nextSessionId": { "type": "string", "maxLength": 60, "pattern": "^(|[a-zA-Z0-9_-]+)$" }
+      },
+      "required": ["id", "zoneKey", "titleTr", "titleEn", "badge", "descTr", "descEn", "dirTr", "dirEn", "wifi", "nextSessionId"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Official conference announcement broadcast",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "maxLength": 128 },
+        "titleTr": { "type": "string", "maxLength": 200 },
+        "titleEn": { "type": "string", "maxLength": 200 },
+        "bodyTr": { "type": "string", "maxLength": 2000 },
+        "bodyEn": { "type": "string", "maxLength": 2000 },
+        "timeLabel": { "type": "string", "maxLength": 30 },
+        "createdAt": { "type": "timestamp" }
+      },
+      "required": ["authorId", "titleTr", "titleEn", "bodyTr", "bodyEn", "timeLabel", "createdAt"]
+    },
+    "Favorite": {
+      "title": "User Favorite Session",
+      "description": "Saved session in an attendee's personal schedule",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "sessionId": { "type": "string", "maxLength": 60, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "createdAt": { "type": "timestamp" }
+      },
+      "required": ["ownerId", "sessionId", "createdAt"]
+    },
+    "AttendeeBadge": {
+      "title": "Attendee Digital Badge",
+      "description": "PII-free digital QR badge for check-in",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "org": { "type": "string", "maxLength": 160 },
+        "badgeCategory": { "type": "string", "enum": ["Attendee", "Speaker", "Developer", "Organizer"] },
+        "country": { "type": "string", "maxLength": 80 },
+        "regId": { "type": "string", "maxLength": 40, "pattern": "^KC27-IST-[A-Z0-9]{4,10}$" },
+        "updatedAt": { "type": "timestamp" }
+      },
+      "required": ["uid", "name", "org", "badgeCategory", "country", "regId", "updatedAt"]
+    },
+    "CheckInLog": {
+      "title": "Check-in Log",
+      "description": "Verified attendee check-in or Hackfest kit pickup record",
+      "type": "object",
+      "properties": {
+        "attendeeUid": { "type": "string", "maxLength": 128 },
+        "regId": { "type": "string", "maxLength": 40, "pattern": "^KC27-IST-[A-Z0-9]{4,10}$" },
+        "attendeeName": { "type": "string", "maxLength": 120 },
+        "attendeeOrg": { "type": "string", "maxLength": 160 },
+        "checkinType": { "type": "string", "enum": ["check-in", "kit"] },
+        "scannedByUid": { "type": "string", "maxLength": 128 },
+        "timeLabel": { "type": "string", "maxLength": 30 },
+        "createdAt": { "type": "timestamp" }
+      },
+      "required": ["attendeeUid", "regId", "attendeeName", "attendeeOrg", "checkinType", "scannedByUid", "timeLabel", "createdAt"]
+    },
+    "QaQuestion": {
+      "title": "Live Q&A Question",
+      "description": "Attendee question submitted for a session with upvotes and moderation state",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string", "maxLength": 60, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "authorId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "text": { "type": "string", "maxLength": 1000 },
+        "votes": { "type": "integer" },
+        "voterIds": { "type": "array", "maxItems": 500 },
+        "approved": { "type": "boolean" },
+        "answered": { "type": "boolean" },
+        "pinned": { "type": "boolean" },
+        "createdAt": { "type": "timestamp" }
+      },
+      "required": ["sessionId", "authorId", "authorName", "text", "votes", "voterIds", "approved", "answered", "pinned", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/sessions/{sessionId}": { "schema": "Session", "description": "Conference schedule sessions" },
+    "/speakers/{speakerId}": { "schema": "Speaker", "description": "Conference speakers" },
+    "/venues/{venueId}": { "schema": "VenueZone", "description": "Rami Library map zones" },
+    "/announcements/{announcementId}": { "schema": "Announcement", "description": "Official conference announcements" },
+    "/favorites/{favoriteId}": { "schema": "Favorite", "description": "Per-user saved sessions" },
+    "/badges/{userId}": { "schema": "AttendeeBadge", "description": "PII-free attendee QR badges" },
+    "/checkins/{checkinId}": { "schema": "CheckInLog", "description": "Staff check-in and kit logs" },
+    "/questions/{questionId}": { "schema": "QaQuestion", "description": "Moderated live Q&A questions" }
+  }
+}

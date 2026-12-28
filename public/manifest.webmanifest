@@ -1,0 +1,27 @@
+{
+  "name": "KohaCon27 İstanbul",
+  "short_name": "KohaCon27",
+  "description": "23–27 Ağustos 2027 • Rami Kütüphanesi Resmi Konferans ve Hackfest Uygulaması",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F8F7F4",
+  "theme_color": "#2E7D32",
+  "lang": "tr",
+  "categories": ["education", "events", "productivity"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

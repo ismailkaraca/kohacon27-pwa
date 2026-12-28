@@ -1,0 +1,2392 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  onSnapshot,
+  query,
+  runTransaction,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  type Unsubscribe,
+} from 'firebase/firestore';
+import QRCode from 'qrcode';
+import {
+  ArrowRight,
+  Bell,
+  BellRing,
+  CalendarDays,
+  CalendarX,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Compass,
+  Download,
+  ExternalLink,
+  Globe,
+  Lock,
+  LogIn,
+  LogOut,
+  Map as MapIcon,
+  MapPin,
+  MessageSquarePlus,
+  QrCode,
+  Search,
+  Send,
+  ShieldAlert,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+  Star,
+  Trash2,
+  Users,
+  WifiOff,
+  X,
+} from 'lucide-react';
+import {
+  auth,
+  db,
+  getStandaloneUrl,
+  handleFirestoreError,
+  OperationType,
+  signInWithGoogle,
+  signOutUser,
+} from './firebase';
+import { ADMIN_EMAIL, DAYS, HALLS } from './data/seedData';
+import { t } from './i18n';
+import type {
+  AnnouncementItem,
+  AttendeeBadge,
+  BadgeCategory,
+  BootstrapPayload,
+  CheckInLog,
+  CheckinType,
+  Lang,
+  QaQuestion,
+  SessionItem,
+  SpeakerItem,
+  TabKey,
+  VenueZoneItem,
+} from './types';
+import { QrCameraScanner } from './components/QrCameraScanner';
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
+interface ToastItem {
+  id: number;
+  message: string;
+  tone: 'info' | 'success' | 'warning';
+}
+
+function tsToMillis(val: unknown): number {
+  if (typeof val === 'number') return val;
+  if (val && typeof val === 'object' && 'toMillis' in val && typeof (val as { toMillis: () => number }).toMillis === 'function') {
+    return (val as { toMillis: () => number }).toMillis();
+  }
+  return 0;
+}
+
+function nowTimeLabel(): string {
+  return new Date().toTimeString().slice(0, 5);
+}
+
+export default function App() {
+  const [lang, setLang] = useState<Lang>(() => {
+    const saved = localStorage.getItem('kc27_lang');
+    return saved === 'en' ? 'en' : 'tr';
+  });
+  const [activeTab, setActiveTab] = useState<TabKey>('schedule');
+  const [scheduleDay, setScheduleDay] = useState<number>(1);
+  const [scheduleHall, setScheduleHall] = useState<string>('ALL');
+  const [onlyFavorites, setOnlyFavorites] = useState<boolean>(false);
+  const [speakerSearch, setSpeakerSearch] = useState<string>('');
+  const [selectedSpeaker, setSelectedSpeaker] = useState<SpeakerItem | null>(null);
+  const [selectedZoneKey, setSelectedZoneKey] = useState<string>('F1 Main Auditorium');
+
+  const [qrSubTab, setQrSubTab] = useState<'badge' | 'scanner'>('badge');
+  const [manualRegId, setManualRegId] = useState<string>('');
+  const [qaSession, setQaSession] = useState<string>('ses-1');
+  const [qaSort, setQaSort] = useState<'popular' | 'newest'>('popular');
+  const [qaModMode, setQaModMode] = useState<boolean>(false);
+  const [qaText, setQaText] = useState<string>('');
+  const [qaAnon, setQaAnon] = useState<boolean>(false);
+
+  const [annModalOpen, setAnnModalOpen] = useState<boolean>(false);
+  const [adminAnnOpen, setAdminAnnOpen] = useState<boolean>(false);
+  const [newAnnTitle, setNewAnnTitle] = useState<string>('');
+  const [newAnnBody, setNewAnnBody] = useState<string>('');
+  const [lastSeenAnnIds, setLastSeenAnnIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('kc27_seen_ann');
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [pwaModalOpen, setPwaModalOpen] = useState<boolean>(false);
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isOffline, setIsOffline] = useState<boolean>(!navigator.onLine);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState<boolean>(false);
+  const [showAuthFallback, setShowAuthFallback] = useState<boolean>(false);
+
+  const [loading, setLoading] = useState<boolean>(true);
+  const [sessions, setSessions] = useState<SessionItem[]>([]);
+  const [speakers, setSpeakers] = useState<SpeakerItem[]>([]);
+  const [venues, setVenues] = useState<VenueZoneItem[]>([]);
+  const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
+  const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
+  const [badge, setBadge] = useState<AttendeeBadge | null>(null);
+  const [badgeDraftName, setBadgeDraftName] = useState<string>('');
+  const [badgeDraftOrg, setBadgeDraftOrg] = useState<string>('');
+  const [badgeDraftCategory, setBadgeDraftCategory] = useState<BadgeCategory>('Attendee');
+  const [badgeDraftCountry, setBadgeDraftCountry] = useState<string>('Türkiye');
+  const [allBadges, setAllBadges] = useState<AttendeeBadge[]>([]);
+  const [checkIns, setCheckIns] = useState<CheckInLog[]>([]);
+  const [questions, setQuestions] = useState<QaQuestion[]>([]);
+  const [approvedQuestionsMap, setApprovedQuestionsMap] = useState<Record<string, QaQuestion>>({});
+  const [ownQuestionsMap, setOwnQuestionsMap] = useState<Record<string, QaQuestion>>({});
+
+  const qrCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const isAdmin = Boolean(
+    authUser && authUser.email === ADMIN_EMAIL && authUser.emailVerified
+  );
+
+  const pushToast = (message: string, tone: ToastItem['tone'] = 'info') => {
+    const id = Date.now() + Math.floor(Math.random() * 1000);
+    setToasts((prev) => [...prev.slice(-2), { id, message, tone }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((item) => item.id !== id));
+    }, 3200);
+  };
+
+  useEffect(() => {
+    const onOnline = () => setIsOffline(false);
+    const onOffline = () => setIsOffline(true);
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+    };
+  }, []);
+
+  // Load initial public catalog from Express/Admin bootstrap (zero unauthenticated client Firestore reads)
+  useEffect(() => {
+    let active = true;
+    fetch('/api/public/bootstrap')
+      .then((res) => {
+        if (!res.ok) throw new Error('bootstrap_failed');
+        return res.json() as Promise<BootstrapPayload>;
+      })
+      .then((data) => {
+        if (!active) return;
+        setSessions(data.sessions || []);
+        setSpeakers(data.speakers || []);
+        setVenues(data.venues || []);
+        setAnnouncements(data.announcements || []);
+        if (!auth.currentUser) {
+          setQuestions(data.questions || []);
+        }
+        setLoading(false);
+      })
+      .catch(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Auth listener & scoped real-time Firestore subscriptions
+  useEffect(() => {
+    let unsubs: Unsubscribe[] = [];
+    let authGen = 0;
+    const clearListeners = () => {
+      unsubs.forEach((u) => u());
+      unsubs = [];
+    };
+
+    const unsubAuth = onAuthStateChanged(auth, async (user) => {
+      const myGen = ++authGen;
+      clearListeners();
+      setAuthUser(user);
+      setAuthReady(true);
+
+      if (!user) {
+        setFavoriteIds([]);
+        setBadge(null);
+        setAllBadges([]);
+        setCheckIns([]);
+        setApprovedQuestionsMap({});
+        setOwnQuestionsMap({});
+        setQaModMode(false);
+        return;
+      }
+
+      const userIsAdmin = user.email === ADMIN_EMAIL && user.emailVerified;
+
+      // Ensure personal badge document exists via server-side random regId minting
+      const badgeRef = doc(db, 'badges', user.uid);
+      try {
+        const snap = await getDoc(badgeRef);
+        if (myGen !== authGen) return;
+        if (!snap.exists()) {
+          const idToken = await user.getIdToken();
+          if (myGen !== authGen) return;
+          const res = await fetch('/api/badge/ensure', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${idToken}` },
+          });
+          if (!res.ok) {
+            throw new Error(`badge_init_failed_${res.status}`);
+          }
+        }
+      } catch (err) {
+        console.error('Badge init error:', err);
+      }
+
+      if (myGen !== authGen) return;
+
+      unsubs.push(
+        onSnapshot(
+          collection(db, 'sessions'),
+          (snap) => {
+            const list = snap.docs
+              .map((d) => ({ id: d.id, ...(d.data() as Omit<SessionItem, 'id'>) }))
+              .sort((a, b) => a.day - b.day || a.time.localeCompare(b.time));
+            setSessions(list);
+            setLoading(false);
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, 'sessions')
+        )
+      );
+
+      unsubs.push(
+        onSnapshot(
+          collection(db, 'speakers'),
+          (snap) => {
+            const list = snap.docs
+              .map((d) => ({ id: d.id, ...(d.data() as Omit<SpeakerItem, 'id'>) }))
+              .sort((a, b) => a.id.localeCompare(b.id));
+            setSpeakers(list);
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, 'speakers')
+        )
+      );
+
+      unsubs.push(
+        onSnapshot(
+          collection(db, 'venues'),
+          (snap) => {
+            const list = snap.docs
+              .map((d) => ({ id: d.id, ...(d.data() as Omit<VenueZoneItem, 'id'>) }))
+              .sort((a, b) => a.id.localeCompare(b.id));
+            setVenues(list);
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, 'venues')
+        )
+      );
+
+      unsubs.push(
+        onSnapshot(
+          collection(db, 'announcements'),
+          (snap) => {
+            const list = snap.docs
+              .map((d) => ({ id: d.id, ...(d.data() as Omit<AnnouncementItem, 'id'>) }))
+              .sort((a, b) => tsToMillis(b.createdAt) - tsToMillis(a.createdAt));
+            setAnnouncements(list);
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, 'announcements')
+        )
+      );
+
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'favorites'), where('ownerId', '==', user.uid)),
+          (snap) => {
+            setFavoriteIds(snap.docs.map((d) => String(d.data().sessionId)));
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, 'favorites')
+        )
+      );
+
+      unsubs.push(
+        onSnapshot(
+          badgeRef,
+          (snap) => {
+            if (snap.exists()) {
+              const data = snap.data() as AttendeeBadge;
+              setBadge(data);
+              setBadgeDraftName(data.name);
+              setBadgeDraftOrg(data.org);
+              setBadgeDraftCategory(data.badgeCategory);
+              setBadgeDraftCountry(data.country);
+            }
+          },
+          (err) => handleFirestoreError(err, OperationType.GET, `badges/${user.uid}`)
+        )
+      );
+
+      if (userIsAdmin) {
+        unsubs.push(
+          onSnapshot(
+            collection(db, 'badges'),
+            (snap) => {
+              setAllBadges(snap.docs.map((d) => d.data() as AttendeeBadge));
+            },
+            (err) => handleFirestoreError(err, OperationType.LIST, 'badges')
+          )
+        );
+        unsubs.push(
+          onSnapshot(
+            collection(db, 'checkins'),
+            (snap) => {
+              const list = snap.docs
+                .map((d) => ({ id: d.id, ...(d.data() as Omit<CheckInLog, 'id'>) }))
+                .sort((a, b) => tsToMillis(b.createdAt) - tsToMillis(a.createdAt));
+              setCheckIns(list);
+            },
+            (err) => handleFirestoreError(err, OperationType.LIST, 'checkins')
+          )
+        );
+        unsubs.push(
+          onSnapshot(
+            collection(db, 'questions'),
+            (snap) => {
+              const list = snap.docs
+                .map((d) => ({ id: d.id, ...(d.data() as Omit<QaQuestion, 'id'>) }))
+                .sort((a, b) => tsToMillis(b.createdAt) - tsToMillis(a.createdAt));
+              setQuestions(list);
+            },
+            (err) => handleFirestoreError(err, OperationType.LIST, 'questions')
+          )
+        );
+      } else {
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, 'checkins'), where('attendeeUid', '==', user.uid)),
+            (snap) => {
+              const list = snap.docs
+                .map((d) => ({ id: d.id, ...(d.data() as Omit<CheckInLog, 'id'>) }))
+                .sort((a, b) => tsToMillis(b.createdAt) - tsToMillis(a.createdAt));
+              setCheckIns(list);
+            },
+            (err) => handleFirestoreError(err, OperationType.LIST, 'checkins')
+          )
+        );
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, 'questions'), where('approved', '==', true)),
+            (snap) => {
+              const map: Record<string, QaQuestion> = {};
+              snap.docs.forEach((d) => {
+                map[d.id] = { id: d.id, ...(d.data() as Omit<QaQuestion, 'id'>) };
+              });
+              setApprovedQuestionsMap(map);
+            },
+            (err) => handleFirestoreError(err, OperationType.LIST, 'questions')
+          )
+        );
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, 'questions'), where('authorId', '==', user.uid)),
+            (snap) => {
+              const map: Record<string, QaQuestion> = {};
+              snap.docs.forEach((d) => {
+                map[d.id] = { id: d.id, ...(d.data() as Omit<QaQuestion, 'id'>) };
+              });
+              setOwnQuestionsMap(map);
+            },
+            (err) => handleFirestoreError(err, OperationType.LIST, 'questions')
+          )
+        );
+      }
+    });
+
+    return () => {
+      authGen++;
+      clearListeners();
+      unsubAuth();
+    };
+  }, []);
+
+  // Merge approved + own questions for non-admin attendees
+  const visibleQuestions = useMemo(() => {
+    if (!authUser || isAdmin) return questions;
+    return Object.values({ ...approvedQuestionsMap, ...ownQuestionsMap });
+  }, [authUser, isAdmin, questions, approvedQuestionsMap, ownQuestionsMap]);
+
+  // Render real QR code onto canvas when My Badge is visible
+  useEffect(() => {
+    if (activeTab !== 'qr' || qrSubTab !== 'badge' || !badge || !qrCanvasRef.current) return;
+    const payload = JSON.stringify({
+      event: 'KohaCon27',
+      uid: badge.uid,
+      regId: badge.regId,
+      name: badge.name,
+      role: badge.badgeCategory,
+    });
+    QRCode.toCanvas(qrCanvasRef.current, payload, {
+      width: 184,
+      margin: 1,
+      color: { dark: '#1E293B', light: '#FFFFFF' },
+    }).catch((err) => console.error('QR render error:', err));
+  }, [activeTab, qrSubTab, badge]);
+
+  const unreadCount = useMemo(
+    () => announcements.filter((a) => !lastSeenAnnIds.includes(a.id)).length,
+    [announcements, lastSeenAnnIds]
+  );
+
+  const ensureSignedIn = async (): Promise<User | null> => {
+    if (auth.currentUser) return auth.currentUser;
+    const res = await signInWithGoogle();
+    if (res.needsExternalBrowser) {
+      setShowAuthFallback(true);
+      pushToast(t(lang, 'authFallbackHint'), 'warning');
+      return null;
+    }
+    if (res.user) {
+      setShowAuthFallback(false);
+      return res.user;
+    }
+    return null;
+  };
+
+  const handleToggleLanguage = () => {
+    const next: Lang = lang === 'tr' ? 'en' : 'tr';
+    setLang(next);
+    localStorage.setItem('kc27_lang', next);
+    pushToast(next === 'tr' ? 'Dil Türkçe olarak güncellendi.' : 'Language switched to English.');
+  };
+
+  const handleToggleFavorite = async (sessionId: string) => {
+    const user = await ensureSignedIn();
+    if (!user) return;
+    const favRef = doc(db, 'favorites', `${user.uid}_${sessionId}`);
+    const exists = favoriteIds.includes(sessionId);
+    try {
+      if (exists) {
+        await deleteDoc(favRef);
+        pushToast(
+          lang === 'tr' ? 'Programımdan çıkarıldı.' : 'Removed from My Schedule.',
+          'info'
+        );
+      } else {
+        await setDoc(favRef, {
+          ownerId: user.uid,
+          sessionId,
+          createdAt: serverTimestamp(),
+        });
+        pushToast(lang === 'tr' ? 'Programıma eklendi.' : 'Added to My Schedule.', 'success');
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `favorites/${user.uid}_${sessionId}`);
+    }
+  };
+
+  const handleToggleLiveSession = async (session: SessionItem) => {
+    if (!isAdmin) return;
+    try {
+      await updateDoc(doc(db, 'sessions', session.id), { isLive: !session.isLive });
+      pushToast(
+        !session.isLive
+          ? lang === 'tr'
+            ? 'Oturum CANLI olarak işaretlendi.'
+            : 'Session marked as LIVE.'
+          : lang === 'tr'
+          ? 'Canlı etiketi kaldırıldı.'
+          : 'Live badge removed.',
+        'success'
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `sessions/${session.id}`);
+    }
+  };
+
+  const handleSaveBadge = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const user = await ensureSignedIn();
+    if (!user || !badge) return;
+    const cleanName = badgeDraftName.trim().slice(0, 120);
+    const cleanOrg = badgeDraftOrg.trim().slice(0, 160);
+    const cleanCountry = badgeDraftCountry.trim().slice(0, 80);
+    if (!cleanName || !cleanOrg || !cleanCountry) return;
+
+    const allowedCat: BadgeCategory =
+      badgeDraftCategory === 'Organizer' && !isAdmin
+        ? badge.badgeCategory === 'Organizer'
+          ? 'Organizer'
+          : 'Attendee'
+        : badgeDraftCategory;
+
+    const badgeRef = doc(db, 'badges', user.uid);
+    try {
+      await updateDoc(badgeRef, {
+        name: cleanName,
+        org: cleanOrg,
+        badgeCategory: allowedCat,
+        country: cleanCountry,
+        updatedAt: serverTimestamp(),
+      });
+      pushToast(
+        lang === 'tr' ? 'Yaka kartı ve QR kod güncellendi.' : 'Badge & QR code updated.',
+        'success'
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `badges/${user.uid}`);
+    }
+  };
+
+  const recordCheckIn = async (
+    targetBadge: AttendeeBadge | null,
+    fallbackRegId: string,
+    mode: CheckinType
+  ) => {
+    if (!isAdmin || !auth.currentUser) return;
+    const regId = (targetBadge?.regId || fallbackRegId)
+      .trim()
+      .toUpperCase();
+    if (!/^KC27-IST-[A-Z0-9]{4,10}$/.test(regId)) {
+      pushToast(
+        lang === 'tr'
+          ? 'Geçerli bir kayıt kodu girin (ör. KC27-IST-XXXXXXXXXX).'
+          : 'Enter a valid Reg ID (e.g. KC27-IST-XXXXXXXXXX).',
+        'warning'
+      );
+      return;
+    }
+
+    const duplicate = checkIns.find(
+      (c) => c.regId === regId && c.checkinType === mode
+    );
+    if (duplicate) {
+      pushToast(
+        lang === 'tr'
+          ? `Uyarı: ${regId} için bu kayıt zaten mevcut!`
+          : `Warning: ${regId} is already logged as ${mode}!`,
+        'warning'
+      );
+      return;
+    }
+
+    const docId = `${regId}_${mode}`;
+    try {
+      await setDoc(doc(db, 'checkins', docId), {
+        attendeeUid: targetBadge?.uid || 'manual_entry',
+        regId,
+        attendeeName: (targetBadge?.name || regId).slice(0, 120),
+        attendeeOrg: (targetBadge?.org || 'KohaCon27 Guest').slice(0, 160),
+        checkinType: mode,
+        scannedByUid: auth.currentUser.uid,
+        timeLabel: nowTimeLabel(),
+        createdAt: serverTimestamp(),
+      });
+      setManualRegId('');
+      pushToast(
+        mode === 'kit'
+          ? `Hackfest kit: ${targetBadge?.name || regId}`
+          : `Check-in OK: ${targetBadge?.name || regId}`,
+        'success'
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `checkins/${docId}`);
+    }
+  };
+
+  const handleQrDecoded = (rawText: string) => {
+    try {
+      const parsed: unknown = JSON.parse(rawText);
+      if (
+        typeof parsed !== 'object' ||
+        parsed === null ||
+        !('event' in parsed) ||
+        !('uid' in parsed) ||
+        !('regId' in parsed) ||
+        (parsed as { event?: unknown }).event !== 'KohaCon27' ||
+        typeof (parsed as { uid?: unknown }).uid !== 'string' ||
+        typeof (parsed as { regId?: unknown }).regId !== 'string'
+      ) {
+        pushToast(
+          lang === 'tr' ? 'Geçersiz QR kart verisi.' : 'Invalid QR badge payload.',
+          'warning'
+        );
+        return;
+      }
+      const qrUid = (parsed as { uid: string }).uid;
+      const qrRegId = (parsed as { regId: string }).regId;
+      const matched =
+        allBadges.find((b) => b.uid === qrUid && b.regId === qrRegId) || null;
+      if (!matched) {
+        pushToast(
+          lang === 'tr' ? 'Katılımcı kaydı doğrulanamadı.' : 'Attendee badge could not be verified.',
+          'warning'
+        );
+        return;
+      }
+      void recordCheckIn(matched, matched.regId, 'check-in');
+    } catch {
+      pushToast(
+        lang === 'tr' ? 'Geçerli bir KohaCon27 QR kodu okutun.' : 'Scan a valid KohaCon27 QR badge.',
+        'warning'
+      );
+    }
+  };
+
+  const handleSubmitQa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = qaText.trim().slice(0, 1000);
+    if (!text) return;
+    const user = await ensureSignedIn();
+    if (!user) return;
+
+    const authorName = qaAnon
+      ? lang === 'tr'
+        ? 'Anonim'
+        : 'Anonymous'
+      : (badge?.name || user.displayName || 'Attendee').slice(0, 120);
+
+    try {
+      await addDoc(collection(db, 'questions'), {
+        sessionId: qaSession,
+        authorId: user.uid,
+        authorName,
+        text,
+        votes: 0,
+        voterIds: [],
+        approved: isAdmin,
+        answered: false,
+        pinned: false,
+        createdAt: serverTimestamp(),
+      });
+      setQaText('');
+      pushToast(
+        isAdmin
+          ? lang === 'tr'
+            ? 'Sorunuz yayınlandı.'
+            : 'Question published.'
+          : lang === 'tr'
+          ? 'Sorunuz moderatör onayına gönderildi.'
+          : 'Question sent for moderator approval.',
+        'success'
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, 'questions');
+    }
+  };
+
+  const handleUpvoteQa = async (qItem: QaQuestion) => {
+    const user = await ensureSignedIn();
+    if (!user) return;
+    if (qItem.authorId === user.uid) {
+      pushToast(t(lang, 'ownQuestionHint'), 'info');
+      return;
+    }
+    if (!qItem.approved) {
+      pushToast(t(lang, 'pendingApproval'), 'warning');
+      return;
+    }
+    const qRef = doc(db, 'questions', qItem.id);
+    try {
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(qRef);
+        if (!snap.exists()) return;
+        const data = snap.data() as QaQuestion;
+        if (!data.approved || data.authorId === user.uid) return;
+        const currentVoters = Array.isArray(data.voterIds) ? data.voterIds : [];
+        const alreadyVoted = currentVoters.includes(user.uid);
+        const nextVoters = alreadyVoted
+          ? currentVoters.filter((uid) => uid !== user.uid)
+          : [...currentVoters, user.uid];
+        tx.update(qRef, {
+          voterIds: nextVoters,
+          votes: nextVoters.length,
+        });
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `questions/${qItem.id}`);
+    }
+  };
+
+  const handleModAction = async (
+    qItem: QaQuestion,
+    action: 'approve' | 'pin' | 'answer' | 'delete'
+  ) => {
+    if (!isAdmin) return;
+    const ref = doc(db, 'questions', qItem.id);
+    try {
+      if (action === 'delete') {
+        await deleteDoc(ref);
+        return;
+      }
+      if (action === 'approve') await updateDoc(ref, { approved: !qItem.approved });
+      if (action === 'pin') await updateDoc(ref, { pinned: !qItem.pinned });
+      if (action === 'answer') await updateDoc(ref, { answered: !qItem.answered });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `questions/${qItem.id}`);
+    }
+  };
+
+  const handleOpenAnnouncements = () => {
+    const allIds = announcements.map((a) => a.id);
+    setLastSeenAnnIds(allIds);
+    try {
+      localStorage.setItem('kc27_seen_ann', JSON.stringify(allIds));
+    } catch {
+      // ignore storage errors
+    }
+    setAnnModalOpen(true);
+  };
+
+  const handlePostAnnouncement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAdmin || !auth.currentUser) return;
+    const title = newAnnTitle.trim().slice(0, 200);
+    const body = newAnnBody.trim().slice(0, 2000);
+    if (!title || !body) return;
+    try {
+      await addDoc(collection(db, 'announcements'), {
+        authorId: auth.currentUser.uid,
+        titleTr: title,
+        titleEn: title,
+        bodyTr: body,
+        bodyEn: body,
+        timeLabel: nowTimeLabel(),
+        createdAt: serverTimestamp(),
+      });
+      setNewAnnTitle('');
+      setNewAnnBody('');
+      setAdminAnnOpen(false);
+      pushToast(
+        lang === 'tr' ? 'Yeni duyuru yayınlandı.' : 'Announcement published.',
+        'success'
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, 'announcements');
+    }
+  };
+
+  const handleTestNotification = () => {
+    if (!('Notification' in window)) {
+      pushToast(
+        lang === 'tr'
+          ? 'Bu tarayıcı masaüstü bildirimlerini desteklemiyor.'
+          : 'Browser Notification API is not supported here.',
+        'warning'
+      );
+      return;
+    }
+    if (Notification.permission === 'granted') {
+      new Notification('KohaCon27 İstanbul', {
+        body:
+          lang === 'tr'
+            ? 'F1 Büyük Salon açılış konuşması 10 dakika içinde başlıyor!'
+            : 'F1 Main Auditorium keynote starts in 10 minutes!',
+      });
+      pushToast(lang === 'tr' ? 'Test bildirimi gönderildi!' : 'Notification sent!', 'success');
+    } else if (Notification.permission !== 'denied') {
+      void Notification.requestPermission().then((p) => {
+        if (p === 'granted') {
+          new Notification('KohaCon27 İstanbul', {
+            body:
+              lang === 'tr'
+                ? 'Rami Kütüphanesi etkinlik bildirimleri aktif.'
+                : 'Notifications enabled for Rami Library updates.',
+          });
+          pushToast(
+            lang === 'tr' ? 'Bildirim izni verildi!' : 'Notification permission granted!',
+            'success'
+          );
+        } else {
+          pushToast(lang === 'tr' ? 'Bildirim izni reddedildi.' : 'Permission declined.', 'warning');
+        }
+      });
+    } else {
+      pushToast(
+        lang === 'tr'
+          ? 'Bildirimler tarayıcı ayarlarından engellenmiş.'
+          : 'Notifications are blocked in browser settings.',
+        'warning'
+      );
+    }
+  };
+
+  const handleTriggerInstall = async () => {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    const { outcome } = await installPrompt.userChoice;
+    if (outcome === 'accepted') {
+      setInstallPrompt(null);
+      setPwaModalOpen(false);
+    }
+  };
+
+  const filteredSessions = useMemo(
+    () =>
+      sessions.filter((s) => {
+        const matchDay = s.day === scheduleDay;
+        const matchHall = scheduleHall === 'ALL' || s.hall === scheduleHall;
+        const matchFav = !onlyFavorites || favoriteIds.includes(s.id);
+        return matchDay && matchHall && matchFav;
+      }),
+    [sessions, scheduleDay, scheduleHall, onlyFavorites, favoriteIds]
+  );
+
+  const filteredSpeakers = useMemo(() => {
+    const q = speakerSearch.trim().toLowerCase();
+    if (!q) return speakers;
+    return speakers.filter(
+      (sp) =>
+        sp.name.toLowerCase().includes(q) ||
+        sp.org.toLowerCase().includes(q) ||
+        sp.country.toLowerCase().includes(q) ||
+        sp.tags.some((tg) => tg.toLowerCase().includes(q))
+    );
+  }, [speakers, speakerSearch]);
+
+  const currentVenue = useMemo(
+    () => venues.find((v) => v.zoneKey === selectedZoneKey) || venues[0] || null,
+    [venues, selectedZoneKey]
+  );
+
+  const filteredQuestions = useMemo(
+    () =>
+      visibleQuestions
+        .filter((q) => q.sessionId === qaSession)
+        .filter((q) =>
+          qaModMode && isAdmin
+            ? true
+            : q.approved || (authUser && q.authorId === authUser.uid)
+        )
+        .sort((a, b) => {
+          if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+          return qaSort === 'popular'
+            ? b.votes - a.votes
+            : tsToMillis(b.createdAt) - tsToMillis(a.createdAt);
+        }),
+    [visibleQuestions, qaSession, qaModMode, isAdmin, authUser, qaSort]
+  );
+
+  const myCheckins = useMemo(
+    () =>
+      authUser
+        ? checkIns.filter((c) => c.attendeeUid === authUser.uid)
+        : [],
+    [checkIns, authUser]
+  );
+
+  const isTr = lang === 'tr';
+
+  const navItems: { key: TabKey; label: string; icon: React.ReactNode }[] = [
+    { key: 'schedule', label: t(lang, 'navSchedule'), icon: <CalendarDays className="w-5 h-5" /> },
+    { key: 'speakers', label: t(lang, 'navSpeakers'), icon: <Users className="w-5 h-5" /> },
+    { key: 'qr', label: t(lang, 'navQr'), icon: <QrCode className="w-5 h-5" /> },
+    { key: 'map', label: t(lang, 'navMap'), icon: <MapIcon className="w-5 h-5" /> },
+    { key: 'qa', label: t(lang, 'navQa'), icon: <MessageSquarePlus className="w-5 h-5" /> },
+  ];
+
+  return (
+    <div className="relative mx-auto min-h-screen w-full max-w-lg bg-rami-bg shadow-2xl sm:border-x sm:border-stone-300 flex flex-col">
+      {/* Sticky Header */}
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-rami-stone px-3.5 py-2.5 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-koha-600 to-bosphorus-600 text-white flex flex-col items-center justify-center font-extrabold leading-none shadow-sm shrink-0">
+            <span className="text-[10px] tracking-tighter opacity-90">KC</span>
+            <span className="text-xs -mt-0.5">27</span>
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <h1 className="text-sm font-extrabold tracking-tight text-slate-900 truncate">
+                KohaCon27
+              </h1>
+              <span className="px-1.5 py-0.5 rounded-md bg-koha-50 text-koha-700 text-[9px] font-bold uppercase tracking-wider shrink-0">
+                İstanbul
+              </span>
+            </div>
+            <p className="text-[11px] font-medium text-slate-500 truncate">
+              {t(lang, 'subtitle')}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={handleToggleLanguage}
+            className="px-2 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 border border-stone-200 text-[11px] font-bold text-slate-700 transition flex items-center gap-1"
+            aria-label="Change Language"
+          >
+            <Globe className="w-3.5 h-3.5 text-bosphorus-600" />
+            <span>{isTr ? 'EN' : 'TR'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setPwaModalOpen(true)}
+            className="p-2 rounded-xl bg-koha-50 hover:bg-koha-100 text-koha-700 border border-koha-100 transition"
+            aria-label="Install App"
+          >
+            <Download className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={handleOpenAnnouncements}
+            className="relative p-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-700 border border-stone-200 transition"
+            aria-label="Announcements"
+          >
+            <Bell className="w-4 h-4" />
+            {unreadCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center shadow ring-2 ring-white">
+                {unreadCount > 9 ? '9+' : unreadCount}
+              </span>
+            )}
+          </button>
+
+          {authReady && (
+            authUser ? (
+              <button
+                type="button"
+                onClick={() => void signOutUser()}
+                className="p-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 border border-stone-200 text-slate-700 transition flex items-center gap-1"
+                title={t(lang, 'signOutBtn')}
+                aria-label={t(lang, 'signOutBtn')}
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void ensureSignedIn()}
+                className="px-2.5 py-1.5 rounded-xl bg-koha-600 hover:bg-koha-700 text-white text-[11px] font-bold transition flex items-center gap-1"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span className="hidden xs:inline">{t(lang, 'signInBtn')}</span>
+              </button>
+            )
+          )}
+        </div>
+      </header>
+
+      {/* Offline Banner */}
+      {isOffline && (
+        <div className="mx-4 mt-3 px-3.5 py-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold flex items-center gap-2">
+          <WifiOff className="w-4 h-4 text-amber-600 shrink-0" />
+          <span>{t(lang, 'offlineNotice')}</span>
+        </div>
+      )}
+
+      {/* Embedded Webview Sign-In Fallback */}
+      {showAuthFallback && !authUser && (
+        <div className="mx-4 mt-3 p-3.5 rounded-2xl bg-bosphorus-50 border border-bosphorus-100 text-xs text-bosphorus-700 space-y-2">
+          <p className="font-medium">{t(lang, 'authFallbackHint')}</p>
+          <a
+            href={getStandaloneUrl()}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-bosphorus-600 text-white font-bold"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            {t(lang, 'openInBrowser')}
+          </a>
+        </div>
+      )}
+
+      {/* Main Content */}
+      <main className="flex-1 px-4 pt-4 pb-24 space-y-4 overflow-x-hidden">
+        {loading ? (
+          <div className="bg-white rounded-2xl border border-stone-200 p-10 text-center space-y-3">
+            <div className="w-8 h-8 rounded-full border-4 border-koha-100 border-t-koha-600 animate-spin mx-auto" />
+            <p className="text-xs font-semibold text-slate-600">{t(lang, 'loadingEvent')}</p>
+          </div>
+        ) : (
+          <>
+            {/* MODULE 1: SCHEDULE */}
+            {activeTab === 'schedule' && (
+              <section className="space-y-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-koha-50 border border-koha-100 text-koha-700 text-[10px] font-bold mb-1">
+                      <Sparkles className="w-3 h-3" /> {t(lang, 'officialTag')}
+                    </div>
+                    <h2 className="text-lg font-extrabold text-slate-900 leading-tight">
+                      {t(lang, 'scheduleTitle')}
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">{t(lang, 'scheduleDesc')}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setOnlyFavorites((v) => !v)}
+                    className={`shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition ${
+                      onlyFavorites
+                        ? 'bg-koha-600 text-white border-koha-600 shadow-sm'
+                        : 'bg-white text-slate-700 border-stone-200 hover:bg-stone-50'
+                    }`}
+                  >
+                    <Star className={`w-3.5 h-3.5 ${onlyFavorites ? 'fill-current' : ''}`} />
+                    {t(lang, 'mySchedule')} ({favoriteIds.length})
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+                  {DAYS.map((d) => (
+                    <button
+                      type="button"
+                      key={d.id}
+                      onClick={() => setScheduleDay(d.id)}
+                      className={`shrink-0 px-3 py-2 rounded-2xl border text-left transition ${
+                        scheduleDay === d.id
+                          ? 'bg-koha-600 text-white border-koha-600 shadow-sm'
+                          : 'bg-white text-slate-700 border-stone-200 hover:border-koha-500'
+                      }`}
+                    >
+                      <p className="text-[11px] font-extrabold leading-none">
+                        {isTr ? d.dateTr : d.dateEn}
+                      </p>
+                      <p
+                        className={`text-[10px] mt-1 ${
+                          scheduleDay === d.id ? 'text-koha-100' : 'text-slate-500'
+                        }`}
+                      >
+                        {isTr ? d.labelTr : d.labelEn}
+                      </p>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+                  {HALLS.map((h) => (
+                    <button
+                      type="button"
+                      key={h.id}
+                      onClick={() => setScheduleHall(h.id)}
+                      className={`shrink-0 px-3 py-1.5 rounded-full text-[11px] font-semibold border transition ${
+                        scheduleHall === h.id
+                          ? 'bg-bosphorus-600 text-white border-bosphorus-600'
+                          : 'bg-white text-slate-600 border-stone-200 hover:border-stone-300'
+                      }`}
+                    >
+                      {isTr ? h.tr : h.en}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="space-y-3">
+                  {filteredSessions.length === 0 ? (
+                    <div className="bg-white rounded-2xl border border-stone-200 p-8 text-center space-y-2">
+                      <CalendarX className="w-8 h-8 text-slate-400 mx-auto" />
+                      <p className="text-sm font-semibold text-slate-700">
+                        {t(lang, 'noSessions')}
+                      </p>
+                    </div>
+                  ) : (
+                    filteredSessions.map((s) => {
+                      const fav = favoriteIds.includes(s.id);
+                      const sessionSpeakers = s.speakerIds
+                        .map((id) => speakers.find((sp) => sp.id === id))
+                        .filter((x): x is SpeakerItem => Boolean(x));
+                      const hallObj = HALLS.find((h) => h.id === s.hall);
+                      return (
+                        <article
+                          key={s.id}
+                          className={`bg-white rounded-2xl border ${
+                            s.isLive ? 'border-koha-500 ring-1 ring-koha-100' : 'border-stone-200'
+                          } p-4 shadow-sm space-y-3`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-stone-100 text-slate-700 text-[11px] font-bold">
+                                <Clock className="w-3 h-3" /> {s.time}
+                              </span>
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-bosphorus-50 text-bosphorus-700 text-[11px] font-semibold">
+                                <MapPin className="w-3 h-3" />{' '}
+                                {hallObj ? (isTr ? hallObj.tr : hallObj.en) : s.hall}
+                              </span>
+                              {s.isLive && (
+                                <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-extrabold">
+                                  <span className="w-2 h-2 rounded-full bg-rose-600 live-dot" />
+                                  {t(lang, 'liveBadge')}
+                                </span>
+                              )}
+                              {isAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleToggleLiveSession(s)}
+                                  className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[10px] font-bold text-slate-700"
+                                >
+                                  {s.isLive ? t(lang, 'stopLive') : t(lang, 'markLive')}
+                                </button>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => void handleToggleFavorite(s.id)}
+                              className={`p-2 rounded-xl border transition shrink-0 ${
+                                fav
+                                  ? 'bg-amber-50 border-amber-200 text-amber-600'
+                                  : 'bg-stone-50 border-stone-200 text-slate-400 hover:text-slate-600'
+                              }`}
+                              aria-label="Favorite"
+                            >
+                              <Star className={`w-4 h-4 ${fav ? 'fill-current' : ''}`} />
+                            </button>
+                          </div>
+
+                          <div>
+                            <h3 className="text-sm font-bold text-slate-900 leading-snug">
+                              {isTr ? s.titleTr : s.titleEn}
+                            </h3>
+                            <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                              {isTr ? s.descTr : s.descEn}
+                            </p>
+                          </div>
+
+                          <div className="pt-2.5 border-t border-stone-100 flex items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {sessionSpeakers.map((sp) => (
+                                <button
+                                  type="button"
+                                  key={sp.id}
+                                  onClick={() => setSelectedSpeaker(sp)}
+                                  className="inline-flex items-center gap-1.5 pr-2.5 py-1 rounded-full bg-stone-50 hover:bg-stone-100 border border-stone-200 transition"
+                                >
+                                  <span
+                                    className={`w-5 h-5 rounded-full ${sp.color} text-white text-[10px] font-bold flex items-center justify-center`}
+                                  >
+                                    {sp.initials}
+                                  </span>
+                                  <span className="text-[11px] font-semibold text-slate-700">
+                                    {sp.name}
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setQaSession(s.id);
+                                setActiveTab('qa');
+                                window.scrollTo({ top: 0, behavior: 'smooth' });
+                              }}
+                              className="text-[11px] font-bold text-koha-600 hover:text-koha-700 shrink-0 flex items-center gap-1"
+                            >
+                              {t(lang, 'askQa')} <ArrowRight className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </article>
+                      );
+                    })
+                  )}
+                </div>
+              </section>
+            )}
+
+            {/* MODULE 2: SPEAKERS */}
+            {activeTab === 'speakers' && (
+              <section className="space-y-4">
+                <div>
+                  <h2 className="text-lg font-extrabold text-slate-900">
+                    {t(lang, 'speakersTitle')}
+                  </h2>
+                  <p className="text-xs text-slate-500">{t(lang, 'speakersDesc')}</p>
+                </div>
+
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={speakerSearch}
+                    onChange={(e) => setSpeakerSearch(e.target.value)}
+                    placeholder={t(lang, 'searchPlaceholder')}
+                    className="w-full pl-10 pr-4 py-3 rounded-2xl bg-white border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-koha-600 transition"
+                  />
+                </div>
+
+                <div className="space-y-3">
+                  {filteredSpeakers.map((sp) => {
+                    const count = sessions.filter((s) => s.speakerIds.includes(sp.id)).length;
+                    return (
+                      <button
+                        type="button"
+                        key={sp.id}
+                        onClick={() => setSelectedSpeaker(sp)}
+                        className="w-full text-left bg-white rounded-2xl border border-stone-200 p-4 shadow-sm hover:border-koha-500 transition flex items-center gap-3.5"
+                      >
+                        <div
+                          className={`w-12 h-12 rounded-2xl ${sp.color} text-white font-extrabold text-base flex items-center justify-center shrink-0 shadow-sm`}
+                        >
+                          {sp.initials}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <h3 className="text-sm font-bold text-slate-900 truncate">
+                              {sp.name}
+                            </h3>
+                            <span className="text-xs shrink-0" title={sp.country}>
+                              {sp.flag}
+                            </span>
+                          </div>
+                          <p className="text-xs font-semibold text-koha-700 truncate">
+                            {isTr ? sp.roleTr : sp.roleEn}
+                          </p>
+                          <p className="text-[11px] text-slate-500 truncate">{sp.org}</p>
+                        </div>
+                        <span className="px-2.5 py-1 rounded-lg bg-stone-100 text-slate-700 text-[11px] font-bold shrink-0">
+                          {count} {t(lang, 'sessionsCount')}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            {/* MODULE 3: QR BADGE & STAFF SCANNER */}
+            {activeTab === 'qr' && (
+              <section className="space-y-4">
+                <div>
+                  <h2 className="text-lg font-extrabold text-slate-900">{t(lang, 'qrTitle')}</h2>
+                  <p className="text-xs text-slate-500">{t(lang, 'qrDesc')}</p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5 p-1 bg-stone-200/70 rounded-2xl">
+                  <button
+                    type="button"
+                    onClick={() => setQrSubTab('badge')}
+                    className={`py-2 rounded-xl text-xs font-bold transition ${
+                      qrSubTab === 'badge' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                    }`}
+                  >
+                    {t(lang, 'tabBadge')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setQrSubTab('scanner')}
+                    className={`py-2 rounded-xl text-xs font-bold transition ${
+                      qrSubTab === 'scanner'
+                        ? 'bg-white text-slate-900 shadow-sm'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    {t(lang, 'tabScanner')} {isAdmin ? `(${checkIns.length})` : ''}
+                  </button>
+                </div>
+
+                {qrSubTab === 'badge' ? (
+                  !authUser ? (
+                    <div className="bg-white rounded-3xl border border-stone-200 p-6 text-center space-y-4 shadow-sm">
+                      <div className="w-14 h-14 rounded-2xl bg-koha-50 text-koha-700 mx-auto flex items-center justify-center">
+                        <QrCode className="w-7 h-7" />
+                      </div>
+                      <p className="text-xs text-slate-600 max-w-xs mx-auto leading-relaxed">
+                        {t(lang, 'signInToBadge')}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => void ensureSignedIn()}
+                        className="px-5 py-2.5 rounded-xl bg-koha-600 hover:bg-koha-700 text-white text-xs font-bold transition inline-flex items-center gap-2"
+                      >
+                        <LogIn className="w-4 h-4" />
+                        {isTr ? 'Google ile Giriş Yap' : 'Sign in with Google'}
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      {badge && (
+                        <div className="bg-white rounded-3xl border border-stone-200 shadow-sm overflow-hidden">
+                          <div className="bg-gradient-to-br from-koha-700 via-koha-600 to-bosphorus-700 p-5 text-white flex items-start justify-between gap-2">
+                            <div>
+                              <span className="inline-block px-2.5 py-0.5 rounded-full bg-white/20 text-[10px] font-bold uppercase tracking-wider">
+                                KOHACON27 • {badge.badgeCategory}
+                              </span>
+                              <h3 className="text-lg font-extrabold mt-2 leading-tight">
+                                {badge.name}
+                              </h3>
+                              <p className="text-xs text-koha-100 mt-0.5">{badge.org}</p>
+                              <p className="text-[11px] text-white/80 mt-0.5">{badge.country}</p>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <p className="text-[10px] text-koha-100 uppercase">Reg ID</p>
+                              <p className="text-xs font-mono font-bold bg-black/20 px-2 py-1 rounded-lg mt-0.5">
+                                {badge.regId}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="p-6 flex flex-col items-center text-center space-y-3">
+                            <div className="p-3 bg-white rounded-2xl border-2 border-stone-100 shadow-inner">
+                              <canvas ref={qrCanvasRef} />
+                            </div>
+                            <div className="flex flex-wrap justify-center gap-1.5">
+                              {myCheckins.length === 0 ? (
+                                <span className="text-[11px] text-slate-500">
+                                  {t(lang, 'notCheckedInYet')}
+                                </span>
+                              ) : (
+                                myCheckins.map((c) => (
+                                  <span
+                                    key={c.id}
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold ${
+                                      c.checkinType === 'kit'
+                                        ? 'bg-bosphorus-50 text-bosphorus-700'
+                                        : 'bg-koha-50 text-koha-700'
+                                    }`}
+                                  >
+                                    <CheckCircle2 className="w-3 h-3" />
+                                    {c.checkinType === 'kit'
+                                      ? t(lang, 'kitReceivedBadge')
+                                      : t(lang, 'checkedInBadge')}{' '}
+                                    • {c.timeLabel}
+                                  </span>
+                                ))
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      <form
+                        onSubmit={(e) => void handleSaveBadge(e)}
+                        className="bg-white rounded-2xl border border-stone-200 p-4 space-y-3"
+                      >
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                          {t(lang, 'editBadge')}
+                        </h4>
+                        <div className="grid grid-cols-1 gap-2.5">
+                          <input
+                            type="text"
+                            required
+                            maxLength={120}
+                            value={badgeDraftName}
+                            onChange={(e) => setBadgeDraftName(e.target.value)}
+                            placeholder="Full Name"
+                            className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-koha-600"
+                          />
+                          <input
+                            type="text"
+                            required
+                            maxLength={160}
+                            value={badgeDraftOrg}
+                            onChange={(e) => setBadgeDraftOrg(e.target.value)}
+                            placeholder="Organization"
+                            className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-koha-600"
+                          />
+                          <div className="grid grid-cols-2 gap-2">
+                            <select
+                              value={badgeDraftCategory}
+                              onChange={(e) =>
+                                setBadgeDraftCategory(e.target.value as BadgeCategory)
+                              }
+                              className="px-3 py-2.5 rounded-xl border border-stone-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-koha-600"
+                            >
+                              <option value="Attendee">Attendee</option>
+                              <option value="Speaker">Speaker</option>
+                              <option value="Developer">Developer</option>
+                              {(isAdmin || badge?.badgeCategory === 'Organizer') && (
+                                <option value="Organizer">Organizer</option>
+                              )}
+                            </select>
+                            <input
+                              type="text"
+                              required
+                              maxLength={80}
+                              value={badgeDraftCountry}
+                              onChange={(e) => setBadgeDraftCountry(e.target.value)}
+                              placeholder="Country"
+                              className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-koha-600"
+                            />
+                          </div>
+                        </div>
+                        <button
+                          type="submit"
+                          className="w-full py-2.5 rounded-xl bg-koha-600 hover:bg-koha-700 text-white text-xs font-bold transition shadow-sm"
+                        >
+                          {t(lang, 'updateQr')}
+                        </button>
+                      </form>
+                    </>
+                  )
+                ) : !isAdmin ? (
+                  <div className="bg-white rounded-3xl border border-stone-200 p-6 text-center space-y-3 shadow-sm">
+                    <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 mx-auto flex items-center justify-center">
+                      <Lock className="w-6 h-6" />
+                    </div>
+                    <h3 className="text-sm font-extrabold text-slate-900">
+                      {t(lang, 'staffLockedTitle')}
+                    </h3>
+                    <p className="text-xs text-slate-600 max-w-xs mx-auto leading-relaxed">
+                      {t(lang, 'staffLockedDesc')}
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    <div className="bg-slate-900 rounded-3xl p-5 text-white space-y-4 shadow-lg">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <span className="w-2.5 h-2.5 rounded-full bg-koha-500 live-dot" />
+                          <span className="text-xs font-bold tracking-wide">
+                            {t(lang, 'staffMode')}
+                          </span>
+                        </div>
+                        <span className="px-2.5 py-1 rounded-lg bg-slate-800 text-koha-500 text-xs font-bold">
+                          {t(lang, 'totalCheckins')}: {checkIns.length}
+                        </span>
+                      </div>
+
+                      <QrCameraScanner lang={lang} onDecoded={handleQrDecoded} />
+
+                      <div className="pt-2 border-t border-slate-700 space-y-2">
+                        <input
+                          type="text"
+                          value={manualRegId}
+                          onChange={(e) => setManualRegId(e.target.value)}
+                          placeholder={t(lang, 'manualRegPlaceholder')}
+                          className="w-full px-3.5 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-white text-xs placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-koha-500"
+                        />
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const id = manualRegId.trim().toUpperCase();
+                              if (!id) {
+                                pushToast(
+                                  lang === 'tr'
+                                    ? 'Lütfen manuel kayıt kodunu girin.'
+                                    : 'Please enter a Reg ID first.',
+                                  'warning'
+                                );
+                                return;
+                              }
+                              const target =
+                                allBadges.find((b) => b.regId === id) ||
+                                (badge?.regId === id ? badge : null);
+                              void recordCheckIn(target, id, 'check-in');
+                            }}
+                            className="py-2.5 px-3 rounded-xl bg-koha-600 hover:bg-koha-500 text-white text-xs font-bold transition"
+                          >
+                            {t(lang, 'logCheckinBtn')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const id = manualRegId.trim().toUpperCase();
+                              if (!id) {
+                                pushToast(
+                                  lang === 'tr'
+                                    ? 'Lütfen manuel kayıt kodunu girin.'
+                                    : 'Please enter a Reg ID first.',
+                                  'warning'
+                                );
+                                return;
+                              }
+                              const target =
+                                allBadges.find((b) => b.regId === id) ||
+                                (badge?.regId === id ? badge : null);
+                              void recordCheckIn(target, id, 'kit');
+                            }}
+                            className="py-2.5 px-3 rounded-xl bg-bosphorus-600 hover:bg-bosphorus-700 text-white text-xs font-bold transition"
+                          >
+                            {t(lang, 'logKitBtn')}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="bg-white rounded-2xl border border-stone-200 p-4 space-y-2.5">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                        {t(lang, 'recentCheckins')}
+                      </h4>
+                      <div className="divide-y divide-stone-100">
+                        {checkIns.length === 0 ? (
+                          <p className="text-xs text-slate-500 py-3">
+                            {t(lang, 'notCheckedInYet')}
+                          </p>
+                        ) : (
+                          checkIns.map((c) => (
+                            <div
+                              key={c.id}
+                              className="py-2.5 flex items-center justify-between gap-2"
+                            >
+                              <div>
+                                <p className="text-sm font-bold text-slate-900">
+                                  {c.attendeeName}
+                                </p>
+                                <p className="text-[11px] text-slate-500">
+                                  {c.attendeeOrg} • <span className="font-mono">{c.regId}</span>
+                                </p>
+                              </div>
+                              <div className="text-right">
+                                <span
+                                  className={`inline-block px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${
+                                    c.checkinType === 'kit'
+                                      ? 'bg-bosphorus-50 text-bosphorus-700'
+                                      : 'bg-koha-50 text-koha-700'
+                                  }`}
+                                >
+                                  {c.checkinType}
+                                </span>
+                                <p className="text-[11px] font-semibold text-slate-400 mt-0.5">
+                                  {c.timeLabel}
+                                </p>
+                              </div>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  </>
+                )}
+              </section>
+            )}
+
+            {/* MODULE 4: RAMI LIBRARY MAP */}
+            {activeTab === 'map' && currentVenue && (
+              <section className="space-y-4">
+                <div>
+                  <h2 className="text-lg font-extrabold text-slate-900">{t(lang, 'mapTitle')}</h2>
+                  <p className="text-xs text-slate-500">{t(lang, 'mapDesc')}</p>
+                </div>
+
+                <div className="bg-white rounded-3xl border border-stone-200 p-3 shadow-sm">
+                  <svg
+                    viewBox="0 0 400 290"
+                    className="w-full h-auto select-none"
+                    role="img"
+                    aria-label="Rami Library Floor Plan"
+                  >
+                    <rect
+                      x="6"
+                      y="6"
+                      width="388"
+                      height="278"
+                      rx="16"
+                      fill="#F8F7F4"
+                      stroke="#cbd5e1"
+                      strokeWidth="2"
+                    />
+                    <g
+                      onClick={() => setSelectedZoneKey('F2 Seminar Hall')}
+                      className={`map-zone ${
+                        selectedZoneKey === 'F2 Seminar Hall' ? 'active-zone' : ''
+                      }`}
+                    >
+                      <rect
+                        x="85"
+                        y="16"
+                        width="230"
+                        height="44"
+                        rx="10"
+                        fill="#ffffff"
+                        stroke="#94a3b8"
+                        strokeWidth="2"
+                      />
+                      <text
+                        x="200"
+                        y="42"
+                        textAnchor="middle"
+                        fontSize="11.5"
+                        fontWeight="600"
+                        fill="#1E293B"
+                      >
+                        F2 Seminar Hall / Seminer
+                      </text>
+                    </g>
+
+                    <g
+                      onClick={() => setSelectedZoneKey('Hackfest Lab')}
+                      className={`map-zone ${
+                        selectedZoneKey === 'Hackfest Lab' ? 'active-zone' : ''
+                      }`}
+                    >
+                      <rect
+                        x="16"
+                        y="68"
+                        width="76"
+                        height="100"
+                        rx="10"
+                        fill="#ffffff"
+                        stroke="#94a3b8"
+                        strokeWidth="2"
+                      />
+                      <text
+                        x="54"
+                        y="114"
+                        textAnchor="middle"
+                        fontSize="11"
+                        fontWeight="600"
+                        fill="#1E293B"
+                      >
+                        Hackfest
+                      </text>
+                      <text x="54" y="129" textAnchor="middle" fontSize="10" fill="#64748b">
+                        Lab
+                      </text>
+                    </g>
+
+                    <g
+                      onClick={() => setSelectedZoneKey('Prayer Room')}
+                      className={`map-zone ${
+                        selectedZoneKey === 'Prayer Room' ? 'active-zone' : ''
+                      }`}
+                    >
+                      <rect
+                        x="16"
+                        y="176"
+                        width="76"
+                        height="48"
+                        rx="10"
+                        fill="#ffffff"
+                        stroke="#94a3b8"
+                        strokeWidth="2"
+                      />
+                      <text
+                        x="54"
+                        y="204"
+                        textAnchor="middle"
+                        fontSize="10.5"
+                        fontWeight="600"
+                        fill="#1E293B"
+                      >
+                        Mescit
+                      </text>
+                    </g>
+
+                    <g
+                      onClick={() => setSelectedZoneKey('Rami Courtyard')}
+                      className={`map-zone ${
+                        selectedZoneKey === 'Rami Courtyard' ? 'active-zone' : ''
+                      }`}
+                    >
+                      <rect
+                        x="104"
+                        y="72"
+                        width="192"
+                        height="148"
+                        rx="14"
+                        fill="#eef7ef"
+                        stroke="#4CAF50"
+                        strokeWidth="2"
+                        strokeDasharray="5,3"
+                      />
+                      <text
+                        x="200"
+                        y="140"
+                        textAnchor="middle"
+                        fontSize="13"
+                        fontWeight="700"
+                        fill="#1B5E20"
+                      >
+                        Rami Orta Avlu
+                      </text>
+                      <text x="200" y="158" textAnchor="middle" fontSize="10" fill="#2E7D32">
+                        Central Courtyard
+                      </text>
+                    </g>
+
+                    <g
+                      onClick={() => setSelectedZoneKey('F1 Main Auditorium')}
+                      className={`map-zone ${
+                        selectedZoneKey === 'F1 Main Auditorium' ? 'active-zone' : ''
+                      }`}
+                    >
+                      <rect
+                        x="308"
+                        y="68"
+                        width="76"
+                        height="100"
+                        rx="10"
+                        fill="#ffffff"
+                        stroke="#94a3b8"
+                        strokeWidth="2"
+                      />
+                      <text
+                        x="346"
+                        y="112"
+                        textAnchor="middle"
+                        fontSize="11"
+                        fontWeight="600"
+                        fill="#1E293B"
+                      >
+                        F1 Main
+                      </text>
+                      <text x="346" y="127" textAnchor="middle" fontSize="10" fill="#64748b">
+                        Auditorium
+                      </text>
+                    </g>
+
+                    <g
+                      onClick={() => setSelectedZoneKey('Coffee & Tea Lounge')}
+                      className={`map-zone ${
+                        selectedZoneKey === 'Coffee & Tea Lounge' ? 'active-zone' : ''
+                      }`}
+                    >
+                      <rect
+                        x="308"
+                        y="176"
+                        width="76"
+                        height="48"
+                        rx="10"
+                        fill="#ffffff"
+                        stroke="#94a3b8"
+                        strokeWidth="2"
+                      />
+                      <text
+                        x="346"
+                        y="204"
+                        textAnchor="middle"
+                        fontSize="10.5"
+                        fontWeight="600"
+                        fill="#1E293B"
+                      >
+                        Coffee/Tea
+                      </text>
+                    </g>
+
+                    <g
+                      onClick={() => setSelectedZoneKey('Registration Desk')}
+                      className={`map-zone ${
+                        selectedZoneKey === 'Registration Desk' ? 'active-zone' : ''
+                      }`}
+                    >
+                      <rect
+                        x="85"
+                        y="232"
+                        width="135"
+                        height="42"
+                        rx="10"
+                        fill="#ffffff"
+                        stroke="#94a3b8"
+                        strokeWidth="2"
+                      />
+                      <text
+                        x="152"
+                        y="257"
+                        textAnchor="middle"
+                        fontSize="11"
+                        fontWeight="600"
+                        fill="#1E293B"
+                      >
+                        Registration / Kayıt
+                      </text>
+                    </g>
+
+                    <g
+                      onClick={() => setSelectedZoneKey('Info Desk')}
+                      className={`map-zone ${
+                        selectedZoneKey === 'Info Desk' ? 'active-zone' : ''
+                      }`}
+                    >
+                      <rect
+                        x="228"
+                        y="232"
+                        width="87"
+                        height="42"
+                        rx="10"
+                        fill="#ffffff"
+                        stroke="#94a3b8"
+                        strokeWidth="2"
+                      />
+                      <text
+                        x="271"
+                        y="257"
+                        textAnchor="middle"
+                        fontSize="11"
+                        fontWeight="600"
+                        fill="#1E293B"
+                      >
+                        Info Desk
+                      </text>
+                    </g>
+                  </svg>
+                </div>
+
+                <div className="bg-white rounded-2xl border border-koha-100 p-4 shadow-sm space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span className="inline-block px-2.5 py-0.5 rounded-lg bg-koha-50 text-koha-700 text-[11px] font-bold">
+                        {currentVenue.badge}
+                      </span>
+                      <h3 className="text-base font-extrabold text-slate-900 mt-1">
+                        {isTr ? currentVenue.titleTr : currentVenue.titleEn}
+                      </h3>
+                    </div>
+                    <div className="w-9 h-9 rounded-xl bg-bosphorus-600 text-white flex items-center justify-center shrink-0">
+                      <Compass className="w-4 h-4" />
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    {isTr ? currentVenue.descTr : currentVenue.descEn}
+                  </p>
+
+                  <div className="p-3 rounded-xl bg-rami-bg border border-stone-200 space-y-1">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-bosphorus-700">
+                      {t(lang, 'directionsLabel')}
+                    </p>
+                    <p className="text-xs text-slate-700">
+                      {isTr ? currentVenue.dirTr : currentVenue.dirEn}
+                    </p>
+                    <p className="text-[11px] text-slate-500 pt-1">📶 {currentVenue.wifi}</p>
+                  </div>
+
+                  {currentVenue.nextSessionId &&
+                    (() => {
+                      const nextSes = sessions.find((s) => s.id === currentVenue.nextSessionId);
+                      if (!nextSes) return null;
+                      return (
+                        <div className="p-3 rounded-xl bg-koha-50/70 border border-koha-100 space-y-0.5">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-koha-700">
+                            {t(lang, 'nextSessionLabel')}
+                          </p>
+                          <p className="text-xs font-bold text-slate-900">
+                            {isTr ? nextSes.titleTr : nextSes.titleEn}
+                          </p>
+                          <p className="text-[11px] text-slate-600">
+                            Day {nextSes.day} • {nextSes.time}
+                          </p>
+                        </div>
+                      );
+                    })()}
+
+                  <a
+                    href="https://maps.google.com/?q=Rami+K%C3%BCt%C3%BCphanesi,+Yeni+Rami+Mah.,+Rami+K%C4%B1%C5%9Fla+Cd.+98/1,+Ey%C3%BCpsultan,+%C4%B0stanbul"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition flex items-center justify-center gap-2"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    {t(lang, 'openGoogleMaps')}
+                  </a>
+                </div>
+              </section>
+            )}
+
+            {/* MODULE 5: LIVE Q&A */}
+            {activeTab === 'qa' && (
+              <section className="space-y-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h2 className="text-lg font-extrabold text-slate-900">{t(lang, 'qaTitle')}</h2>
+                    <p className="text-xs text-slate-500">{t(lang, 'qaDesc')}</p>
+                  </div>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => setQaModMode((v) => !v)}
+                      className={`shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition ${
+                        qaModMode
+                          ? 'bg-amber-500 text-white border-amber-500 shadow-sm'
+                          : 'bg-white text-slate-600 border-stone-200 hover:bg-stone-50'
+                      }`}
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" /> {t(lang, 'modMode')}
+                    </button>
+                  )}
+                </div>
+
+                {qaModMode && isAdmin && (
+                  <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3 text-xs text-amber-900 font-medium flex items-center gap-2">
+                    <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>{t(lang, 'modBanner')}</span>
+                  </div>
+                )}
+
+                <div className="bg-white rounded-2xl border border-stone-200 p-3.5 space-y-1.5">
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    {t(lang, 'selectSession')}
+                  </label>
+                  <select
+                    value={qaSession}
+                    onChange={(e) => setQaSession(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl bg-rami-bg border border-stone-200 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-koha-600"
+                  >
+                    {sessions.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        Day {s.day} ({s.hall}) — {isTr ? s.titleTr : s.titleEn}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <form
+                  onSubmit={(e) => void handleSubmitQa(e)}
+                  className="bg-white rounded-2xl border border-stone-200 p-3.5 space-y-2.5 shadow-sm"
+                >
+                  <textarea
+                    rows={2}
+                    required
+                    maxLength={1000}
+                    value={qaText}
+                    onChange={(e) => setQaText(e.target.value)}
+                    placeholder={t(lang, 'qaPlaceholder')}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-rami-bg border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-koha-600 resize-none"
+                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={qaAnon}
+                        onChange={(e) => setQaAnon(e.target.checked)}
+                        className="rounded border-stone-300 text-koha-600 focus:ring-koha-600"
+                      />
+                      <span>{t(lang, 'anonymousLabel')}</span>
+                    </label>
+                    <button
+                      type="submit"
+                      className="px-4 py-2 rounded-xl bg-koha-600 hover:bg-koha-700 text-white text-xs font-bold transition flex items-center gap-1.5"
+                    >
+                      <Send className="w-3.5 h-3.5" /> {t(lang, 'sendQuestion')}
+                    </button>
+                  </div>
+                </form>
+
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-500">
+                    {filteredQuestions.length} {t(lang, 'questionsCount')}
+                  </span>
+                  <div className="flex items-center gap-1 bg-stone-200/70 p-1 rounded-xl">
+                    <button
+                      type="button"
+                      onClick={() => setQaSort('popular')}
+                      className={`px-3 py-1 rounded-lg text-[11px] font-bold transition ${
+                        qaSort === 'popular'
+                          ? 'bg-white text-slate-900 shadow-sm'
+                          : 'text-slate-600'
+                      }`}
+                    >
+                      {t(lang, 'sortPopular')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setQaSort('newest')}
+                      className={`px-3 py-1 rounded-lg text-[11px] font-bold transition ${
+                        qaSort === 'newest'
+                          ? 'bg-white text-slate-900 shadow-sm'
+                          : 'text-slate-600'
+                      }`}
+                    >
+                      {t(lang, 'sortNewest')}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  {filteredQuestions.length === 0 ? (
+                    <div className="bg-white rounded-2xl border border-stone-200 p-8 text-center text-xs text-slate-500">
+                      {t(lang, 'noQuestions')}
+                    </div>
+                  ) : (
+                    filteredQuestions.map((qItem) => {
+                      const upvoted = Boolean(authUser && qItem.voterIds.includes(authUser.uid));
+                      const isMine = Boolean(authUser && qItem.authorId === authUser.uid);
+                      return (
+                        <div
+                          key={qItem.id}
+                          className={`bg-white rounded-2xl border ${
+                            qItem.pinned
+                              ? 'border-bosphorus-600 ring-1 ring-bosphorus-100'
+                              : !qItem.approved
+                              ? 'border-amber-300 bg-amber-50/30'
+                              : 'border-stone-200'
+                          } p-4 shadow-sm flex items-start gap-3`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => void handleUpvoteQa(qItem)}
+                            className={`flex flex-col items-center justify-center min-w-[44px] py-2 rounded-xl border transition shrink-0 ${
+                              upvoted
+                                ? 'bg-koha-600 border-koha-600 text-white'
+                                : isMine
+                                ? 'bg-stone-100 border-stone-200 text-slate-400'
+                                : 'bg-stone-50 border-stone-200 text-slate-600 hover:bg-stone-100'
+                            }`}
+                          >
+                            <ChevronUp className="w-4 h-4" />
+                            <span className="text-xs font-bold leading-none mt-0.5">
+                              {qItem.votes}
+                            </span>
+                          </button>
+
+                          <div className="flex-1 min-w-0 space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-xs font-bold text-slate-700">
+                                {qItem.authorName}
+                              </span>
+                              {qItem.pinned && (
+                                <span className="px-2 py-0.5 rounded-md bg-bosphorus-50 text-bosphorus-700 text-[10px] font-bold">
+                                  📌 {t(lang, 'pinnedBadge')}
+                                </span>
+                              )}
+                              {qItem.answered && (
+                                <span className="px-2 py-0.5 rounded-md bg-koha-50 text-koha-700 text-[10px] font-bold">
+                                  ✓ {t(lang, 'answeredBadge')}
+                                </span>
+                              )}
+                              {!qItem.approved && (
+                                <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[10px] font-bold">
+                                  {t(lang, 'pendingApproval')}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-sm text-slate-800 leading-relaxed">{qItem.text}</p>
+                            {qaModMode && isAdmin && (
+                              <div className="pt-2 flex flex-wrap items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => void handleModAction(qItem, 'approve')}
+                                  className={`px-2.5 py-1 rounded-lg text-[10px] font-bold ${
+                                    qItem.approved
+                                      ? 'bg-stone-100 text-slate-700'
+                                      : 'bg-koha-600 text-white'
+                                  }`}
+                                >
+                                  {qItem.approved ? 'Hide' : 'Approve'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleModAction(qItem, 'pin')}
+                                  className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-bosphorus-50 text-bosphorus-700"
+                                >
+                                  {qItem.pinned ? 'Unpin' : 'Pin'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleModAction(qItem, 'answer')}
+                                  className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-emerald-50 text-emerald-700"
+                                >
+                                  {qItem.answered ? 'Unmark Answered' : 'Mark Answered'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleModAction(qItem, 'delete')}
+                                  className="p-1 rounded-lg bg-rose-50 text-rose-700"
+                                  aria-label="Delete"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </section>
+            )}
+          </>
+        )}
+      </main>
+
+      {/* Bottom Navigation Bar */}
+      <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-lg z-30 bg-white/95 backdrop-blur-md border-t border-rami-stone px-2 py-1.5 shadow-[0_-4px_20px_rgba(30,41,59,0.06)]">
+        <div className="grid grid-cols-5 gap-1">
+          {navItems.map((item) => {
+            const active = activeTab === item.key;
+            return (
+              <button
+                type="button"
+                key={item.key}
+                onClick={() => {
+                  setActiveTab(item.key);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className={`flex flex-col items-center justify-center py-2 px-1 rounded-xl transition ${
+                  active ? 'text-koha-700 bg-koha-50 font-semibold' : 'text-slate-500 font-medium'
+                }`}
+              >
+                {item.icon}
+                <span className="text-[10px] mt-1 truncate">{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Speaker Profile Modal */}
+      {selectedSpeaker && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white w-full max-w-lg rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[88vh] flex flex-col overflow-hidden">
+            <div className="px-5 py-4 border-b border-stone-100 flex items-center justify-between">
+              <h3 className="font-bold text-slate-900">{t(lang, 'speakerProfile')}</h3>
+              <button
+                type="button"
+                onClick={() => setSelectedSpeaker(null)}
+                className="p-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-600 transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 overflow-y-auto space-y-4">
+              <div className="flex items-center gap-3.5">
+                <div
+                  className={`w-16 h-16 rounded-2xl ${selectedSpeaker.color} text-white font-extrabold text-xl flex items-center justify-center shrink-0 shadow`}
+                >
+                  {selectedSpeaker.initials}
+                </div>
+                <div>
+                  <h4 className="text-base font-extrabold text-slate-900">
+                    {selectedSpeaker.name} {selectedSpeaker.flag}
+                  </h4>
+                  <p className="text-xs font-semibold text-koha-700">
+                    {isTr ? selectedSpeaker.roleTr : selectedSpeaker.roleEn}
+                  </p>
+                  <p className="text-xs text-slate-500">{selectedSpeaker.org}</p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {selectedSpeaker.tags.map((tg) => (
+                  <span
+                    key={tg}
+                    className="px-2.5 py-1 rounded-full bg-bosphorus-50 text-bosphorus-700 text-[11px] font-semibold"
+                  >
+                    #{tg}
+                  </span>
+                ))}
+              </div>
+              <div className="bg-rami-bg rounded-2xl p-4 border border-stone-200">
+                <h5 className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                  {t(lang, 'bioLabel')}
+                </h5>
+                <p className="text-sm text-slate-700 leading-relaxed">
+                  {isTr ? selectedSpeaker.bioTr : selectedSpeaker.bioEn}
+                </p>
+              </div>
+              <div className="space-y-2">
+                <h5 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  {t(lang, 'linkedSessions')}
+                </h5>
+                {sessions
+                  .filter((s) => s.speakerIds.includes(selectedSpeaker.id))
+                  .map((s) => (
+                    <div key={s.id} className="p-3 rounded-2xl border border-stone-200 bg-white">
+                      <p className="text-[11px] font-bold text-koha-700">
+                        Day {s.day} • {s.time} • {s.hall}
+                      </p>
+                      <p className="text-sm font-bold text-slate-900 mt-0.5">
+                        {isTr ? s.titleTr : s.titleEn}
+                      </p>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Announcements Modal */}
+      {annModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white w-full max-w-lg rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="px-5 py-4 border-b border-stone-100 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <BellRing className="w-5 h-5 text-koha-600" />
+                <h3 className="font-bold text-slate-900">{t(lang, 'annTitle')}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAnnModalOpen(false)}
+                className="p-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-600 transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 overflow-y-auto space-y-4">
+              <a
+                href="https://kohacon27.ktb.gov.tr/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-between p-3.5 rounded-2xl bg-gradient-to-r from-koha-600 to-bosphorus-600 text-white shadow-sm"
+              >
+                <div>
+                  <p className="text-xs font-extrabold">kohacon27.ktb.gov.tr</p>
+                  <p className="text-[11px] text-koha-100">{t(lang, 'officialSite')} • KYGM</p>
+                </div>
+                <ExternalLink className="w-4 h-4" />
+              </a>
+
+              <div className="bg-koha-50 border border-koha-100 rounded-2xl p-3.5 flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold text-koha-700">{t(lang, 'testNotifTitle')}</p>
+                  <p className="text-[11px] text-slate-600">{t(lang, 'testNotifDesc')}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleTestNotification}
+                  className="shrink-0 px-3 py-2 rounded-xl bg-koha-600 hover:bg-koha-700 text-white text-xs font-bold transition"
+                >
+                  {t(lang, 'testBtn')}
+                </button>
+              </div>
+
+              {isAdmin && (
+                <div className="border border-stone-200 rounded-2xl overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => setAdminAnnOpen((v) => !v)}
+                    className="w-full px-3.5 py-2.5 bg-rami-bg flex items-center justify-between text-xs font-bold text-slate-700"
+                  >
+                    <span>{t(lang, 'adminPostToggle')}</span>
+                    {adminAnnOpen ? (
+                      <ChevronUp className="w-4 h-4" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4" />
+                    )}
+                  </button>
+                  {adminAnnOpen && (
+                    <form
+                      onSubmit={(e) => void handlePostAnnouncement(e)}
+                      className="p-3.5 bg-white space-y-2.5 border-t border-stone-200"
+                    >
+                      <input
+                        type="text"
+                        required
+                        maxLength={200}
+                        value={newAnnTitle}
+                        onChange={(e) => setNewAnnTitle(e.target.value)}
+                        placeholder="Title / Başlık"
+                        className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs focus:outline-none focus:ring-2 focus:ring-koha-600"
+                      />
+                      <textarea
+                        rows={2}
+                        required
+                        maxLength={2000}
+                        value={newAnnBody}
+                        onChange={(e) => setNewAnnBody(e.target.value)}
+                        placeholder="Message / Duyuru metni"
+                        className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs focus:outline-none focus:ring-2 focus:ring-koha-600 resize-none"
+                      />
+                      <button
+                        type="submit"
+                        className="w-full py-2 rounded-xl bg-slate-900 text-white text-xs font-bold"
+                      >
+                        {t(lang, 'publishBtn')}
+                      </button>
+                    </form>
+                  )}
+                </div>
+              )}
+
+              <div className="space-y-2.5">
+                <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  {t(lang, 'allAnnouncements')}
+                </h4>
+                {announcements.map((a) => (
+                  <div
+                    key={a.id}
+                    className="p-3.5 rounded-2xl border border-stone-200 bg-white space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <h5 className="text-sm font-bold text-slate-900">
+                        {isTr ? a.titleTr : a.titleEn}
+                      </h5>
+                      <span className="text-[11px] font-semibold text-slate-400 shrink-0">
+                        {a.timeLabel}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      {isTr ? a.bodyTr : a.bodyEn}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* PWA Install Modal */}
+      {pwaModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white w-full max-w-sm rounded-3xl shadow-2xl p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="w-11 h-11 rounded-2xl bg-koha-50 text-koha-700 flex items-center justify-center">
+                <Smartphone className="w-6 h-6" />
+              </div>
+              <button
+                type="button"
+                onClick={() => setPwaModalOpen(false)}
+                className="p-2 rounded-xl bg-stone-100 text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div>
+              <h3 className="text-base font-extrabold text-slate-900">{t(lang, 'pwaTitle')}</h3>
+              <p className="text-xs text-slate-600 mt-1">{t(lang, 'pwaDesc')}</p>
+            </div>
+            <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-koha-50 border border-koha-100 text-koha-700 text-[11px] font-bold">
+              <span className="w-2 h-2 rounded-full bg-koha-600" /> {t(lang, 'pwaReady')}
+            </div>
+            {installPrompt ? (
+              <button
+                type="button"
+                onClick={() => void handleTriggerInstall()}
+                className="w-full py-2.5 rounded-xl bg-bosphorus-600 hover:bg-bosphorus-700 text-white font-bold text-xs transition"
+              >
+                {t(lang, 'installNowBtn')}
+              </button>
+            ) : (
+              <div className="space-y-2 text-xs text-slate-700 bg-rami-bg p-3.5 rounded-2xl border border-stone-200">
+                <p>
+                  <strong>iOS (Safari):</strong> <em>Share</em> →{' '}
+                  <em>&quot;Add to Home Screen / Ana Ekrana Ekle&quot;</em>.
+                </p>
+                <p>
+                  <strong>Android (Chrome):</strong> <em>⋮ Menu</em> →{' '}
+                  <em>&quot;Install App / Uygulamayı Yükle&quot;</em>.
+                </p>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => setPwaModalOpen(false)}
+              className="w-full py-2.5 rounded-xl bg-koha-600 hover:bg-koha-700 text-white font-bold text-xs transition"
+            >
+              {t(lang, 'understood')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Toasts */}
+      <div className="fixed top-16 left-1/2 -translate-x-1/2 z-[60] w-[90%] max-w-sm pointer-events-none space-y-2">
+        {toasts.map((toast) => {
+          const bg =
+            toast.tone === 'success'
+              ? 'bg-koha-600'
+              : toast.tone === 'warning'
+              ? 'bg-amber-600'
+              : 'bg-slate-900';
+          return (
+            <div
+              key={toast.id}
+              className={`${bg} text-white px-4 py-3 rounded-2xl shadow-lg text-xs font-semibold transition-all`}
+            >
+              {toast.message}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
