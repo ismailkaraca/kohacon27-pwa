@@ -75,6 +75,7 @@ import type {
   VenueZoneItem,
 } from './types';
 import { QrCameraScanner } from './components/QrCameraScanner';
+import { AdminDashboard } from './components/AdminDashboard';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -895,7 +896,19 @@ export default function App() {
     [checkIns, authUser]
   );
 
+  const pendingQaCount = useMemo(
+    () => (isAdmin ? questions.filter((q) => !q.approved).length : 0),
+    [isAdmin, questions]
+  );
+
+  useEffect(() => {
+    if (authReady && !isAdmin && activeTab === 'admin') {
+      setActiveTab('schedule');
+    }
+  }, [authReady, isAdmin, activeTab]);
+
   const isTr = lang === 'tr';
+  const inAdminView = activeTab === 'admin' && isAdmin && Boolean(authUser);
 
   const navItems: { key: TabKey; label: string; icon: React.ReactNode }[] = [
     { key: 'schedule', label: t(lang, 'navSchedule'), icon: <CalendarDays className="w-5 h-5" /> },
@@ -906,7 +919,11 @@ export default function App() {
   ];
 
   return (
-    <div className="relative mx-auto min-h-screen w-full max-w-lg bg-rami-bg shadow-2xl sm:border-x sm:border-stone-300 flex flex-col">
+    <div
+      className={`relative mx-auto min-h-screen w-full ${
+        inAdminView ? 'max-w-5xl' : 'max-w-lg'
+      } bg-rami-bg shadow-2xl sm:border-x sm:border-stone-300 flex flex-col transition-all duration-200`}
+    >
       {/* Sticky Header */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-rami-stone px-3.5 py-2.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -930,6 +947,30 @@ export default function App() {
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab(activeTab === 'admin' ? 'schedule' : 'admin');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className={`relative px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition flex items-center gap-1 border ${
+                activeTab === 'admin'
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
+              }`}
+              aria-label={t(lang, 'adminBtn')}
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{t(lang, 'adminBtn')}</span>
+              {pendingQaCount > 0 && activeTab !== 'admin' && (
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-600 text-white text-[9px] font-extrabold flex items-center justify-center ring-2 ring-white">
+                  {pendingQaCount > 9 ? '9+' : pendingQaCount}
+                </span>
+              )}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleToggleLanguage}
@@ -2093,34 +2134,57 @@ export default function App() {
                 </div>
               </section>
             )}
+            {/* MODULE 6: ADMIN CONSOLE */}
+            {inAdminView && authUser && (
+              <AdminDashboard
+                lang={lang}
+                adminUser={authUser}
+                sessions={sessions}
+                speakers={speakers}
+                venues={venues}
+                announcements={announcements}
+                allBadges={allBadges}
+                checkIns={checkIns}
+                questions={questions}
+                onBack={() => {
+                  setActiveTab('schedule');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                onNotify={pushToast}
+                onRecordCheckIn={recordCheckIn}
+                onQrDecoded={handleQrDecoded}
+              />
+            )}
           </>
         )}
       </main>
 
       {/* Bottom Navigation Bar */}
-      <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-lg z-30 bg-white/95 backdrop-blur-md border-t border-rami-stone px-2 py-1.5 shadow-[0_-4px_20px_rgba(30,41,59,0.06)]">
-        <div className="grid grid-cols-5 gap-1">
-          {navItems.map((item) => {
-            const active = activeTab === item.key;
-            return (
-              <button
-                type="button"
-                key={item.key}
-                onClick={() => {
-                  setActiveTab(item.key);
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-                className={`flex flex-col items-center justify-center py-2 px-1 rounded-xl transition ${
-                  active ? 'text-koha-700 bg-koha-50 font-semibold' : 'text-slate-500 font-medium'
-                }`}
-              >
-                {item.icon}
-                <span className="text-[10px] mt-1 truncate">{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+      {!inAdminView && (
+        <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-lg z-30 bg-white/95 backdrop-blur-md border-t border-rami-stone px-2 py-1.5 shadow-[0_-4px_20px_rgba(30,41,59,0.06)]">
+          <div className="grid grid-cols-5 gap-1">
+            {navItems.map((item) => {
+              const active = activeTab === item.key;
+              return (
+                <button
+                  type="button"
+                  key={item.key}
+                  onClick={() => {
+                    setActiveTab(item.key);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className={`flex flex-col items-center justify-center py-2 px-1 rounded-xl transition ${
+                    active ? 'text-koha-700 bg-koha-50 font-semibold' : 'text-slate-500 font-medium'
+                  }`}
+                >
+                  {item.icon}
+                  <span className="text-[10px] mt-1 truncate">{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
 
       {/* Speaker Profile Modal */}
       {selectedSpeaker && (

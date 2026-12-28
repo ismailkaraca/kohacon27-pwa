@@ -519,6 +519,61 @@ app.post('/api/badge/ensure', async (req, res) => {
   }
 });
 
+async function verifyAdminRequest(req, res) {
+  const authHeader = req.headers.authorization || '';
+  if (!authHeader.startsWith('Bearer ')) {
+    res.status(401).json({ error: 'Missing Authorization token.' });
+    return null;
+  }
+  const idToken = authHeader.slice(7).trim();
+  if (!idToken) {
+    res.status(401).json({ error: 'Empty Authorization token.' });
+    return null;
+  }
+  try {
+    const decoded = await adminAuth.verifyIdToken(idToken, true);
+    if (decoded.email !== 'ismail.krc@gmail.com' || decoded.email_verified !== true) {
+      res.status(403).json({ error: 'Admin privileges required.' });
+      return null;
+    }
+    return decoded;
+  } catch (err) {
+    console.error('Admin auth verification error:', err);
+    res.status(401).json({ error: 'Invalid or revoked ID token.' });
+    return null;
+  }
+}
+
+app.get('/api/admin/overview', async (req, res) => {
+  const admin = await verifyAdminRequest(req, res);
+  if (!admin) return;
+
+  try {
+    const favSnap = await db.collection('favorites').get();
+    const favoritesBySession = {};
+    favSnap.docs.forEach((docSnap) => {
+      const sid = String(docSnap.data().sessionId || '');
+      if (!sid) return;
+      favoritesBySession[sid] = (favoritesBySession[sid] || 0) + 1;
+    });
+    return res.json({
+      totalFavorites: favSnap.size,
+      favoritesBySession,
+    });
+  } catch (err) {
+    console.error('Admin overview error:', err);
+    return res.status(503).json({ error: 'Unable to load admin overview right now.' });
+  }
+});
+
+app.post('/api/admin/invalidate-cache', async (req, res) => {
+  const admin = await verifyAdminRequest(req, res);
+  if (!admin) return;
+  bootstrapCache = null;
+  bootstrapCachedAt = 0;
+  return res.json({ ok: true });
+});
+
 app.get('/api/public/bootstrap', async (_req, res) => {
   try {
     await ensureSeedData();

@@ -1,5 +1,5 @@
 export type Lang = 'tr' | 'en';
-export type TabKey = 'schedule' | 'speakers' | 'qr' | 'map' | 'qa';
+export type TabKey = 'schedule' | 'speakers' | 'qr' | 'map' | 'qa' | 'admin';
 export type BadgeCategory = 'Attendee' | 'Speaker' | 'Developer' | 'Organizer';
 export type CheckinType = 'check-in' | 'kit';
 

@@ -87,6 +87,7 @@ export const I18N = {
     authFallbackHint: 'Önizleme penceresi açılır pencereyi engellediyse uygulamayı yeni sekmede açarak giriş yapabilirsiniz.',
     loadingEvent: 'Konferans programı yükleniyor...',
     offlineNotice: 'Çevrimdışı moddasınız — kaydedilen program görüntüleniyor.',
+    adminBtn: 'Yönetim',
   },
   en: {
     subtitle: '23–27 Aug 2027 • Rami Library, İstanbul',
@@ -174,6 +175,7 @@ export const I18N = {
     authFallbackHint: 'If the preview pane blocked the sign-in popup, open the app in a new browser tab.',
     loadingEvent: 'Loading conference schedule...',
     offlineNotice: 'You are offline — showing cached schedule.',
+    adminBtn: 'Admin',
   },
 } as const;
 
