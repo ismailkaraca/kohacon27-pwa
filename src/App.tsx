@@ -5,7 +5,6 @@ import {
   collection,
   deleteDoc,
   doc,
-  getDoc,
   onSnapshot,
   query,
   runTransaction,
@@ -253,6 +252,9 @@ export default function App() {
   const qrCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const knownAnnIdsRef = useRef<Set<string>>(new Set());
   const annInitializedRef = useRef<boolean>(false);
+  const catalogVersionRef = useRef<number>(0);
+  const badgeEnsuringRef = useRef<string | null>(null);
+  const isAdminRef = useRef<boolean>(false);
 
   const [notifEnabled, setNotifEnabled] = useState<boolean>(true);
   const notifEnabledRef = useRef<boolean>(true);
@@ -311,70 +313,111 @@ export default function App() {
     };
   }, []);
 
-  // Load initial public catalog from Express/Admin bootstrap (zero unauthenticated client Firestore reads)
-  useEffect(() => {
-    let active = true;
-    fetch('/api/public/bootstrap')
-      .then((res) => {
-        if (!res.ok) throw new Error('bootstrap_failed');
-        return res.json() as Promise<BootstrapPayload>;
-      })
-      .then((data) => {
-        if (!active) return;
-        setSessions(data.sessions || []);
-        setSpeakers(data.speakers || []);
-        setVenues(data.venues || []);
-        const anns = data.announcements || [];
-        setAnnouncements(anns);
-        if (!annInitializedRef.current) {
-          anns.forEach((a) => knownAnnIdsRef.current.add(a.id));
-          annInitializedRef.current = true;
-        }
-        if (!auth.currentUser) {
-          setQuestions(data.questions || []);
-        }
-        setLoading(false);
-      })
-      .catch(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
   useEffect(() => {
     notifEnabledRef.current = notifEnabled;
   }, [notifEnabled]);
 
-  // Poll public announcements for signed-out visitors so live alerts still arrive
   useEffect(() => {
-    if (authUser) return;
-    const timer = window.setInterval(() => {
-      fetch('/api/public/bootstrap')
-        .then((res) => (res.ok ? (res.json() as Promise<BootstrapPayload>) : null))
-        .then((data) => {
-          if (!data?.announcements) return;
-          const anns = data.announcements;
-          if (!annInitializedRef.current) {
-            anns.forEach((a) => knownAnnIdsRef.current.add(a.id));
-            annInitializedRef.current = true;
-          } else {
-            const newlyAdded = anns.filter((a) => !knownAnnIdsRef.current.has(a.id));
-            anns.forEach((a) => knownAnnIdsRef.current.add(a.id));
-            if (newlyAdded.length > 0 && notifEnabledRef.current) {
-              setLiveAlertBanner(newlyAdded[0]);
-              playAlertChime();
+    isAdminRef.current = isAdmin;
+  }, [isAdmin]);
+
+  const refreshPublicCatalog = async (triggerAlertOnNewAnn: boolean) => {
+    try {
+      const res = await fetch('/api/public/bootstrap');
+      if (!res.ok) throw new Error('bootstrap_failed');
+      const data = (await res.json()) as BootstrapPayload;
+      catalogVersionRef.current = data.version || Date.now();
+      if (!isAdminRef.current) {
+        setSessions(data.sessions || []);
+        setSpeakers(data.speakers || []);
+        setVenues(data.venues || []);
+        const anns = data.announcements || [];
+        if (!annInitializedRef.current) {
+          anns.forEach((a) => knownAnnIdsRef.current.add(a.id));
+          annInitializedRef.current = true;
+        } else {
+          const newlyAdded = anns.filter((a) => !knownAnnIdsRef.current.has(a.id));
+          anns.forEach((a) => knownAnnIdsRef.current.add(a.id));
+          if (triggerAlertOnNewAnn && newlyAdded.length > 0 && notifEnabledRef.current) {
+            const newest = newlyAdded[0];
+            setLiveAlertBanner(newest);
+            playAlertChime();
+            if ('Notification' in window && Notification.permission === 'granted') {
+              const title =
+                localStorage.getItem('kc27_lang') === 'en' ? newest.titleEn : newest.titleTr;
+              const body =
+                localStorage.getItem('kc27_lang') === 'en' ? newest.bodyEn : newest.bodyTr;
+              void getReadyServiceWorker(3000)
+                .then((reg) => {
+                  if (reg) {
+                    return reg.showNotification(title, {
+                      body,
+                      icon: '/icons/icon-192.png',
+                      badge: '/icons/icon-192.png',
+                      tag: newest.id,
+                    });
+                  }
+                  new Notification(title, { body, icon: '/icons/icon-192.png', tag: newest.id });
+                  return undefined;
+                })
+                .catch(() => {});
             }
           }
-          setAnnouncements(anns);
-        })
-        .catch(() => {});
-    }, 25000);
-    return () => window.clearInterval(timer);
-  }, [authUser]);
+        }
+        setAnnouncements(anns);
+        if (!auth.currentUser) {
+          setQuestions(data.questions || []);
+        }
+      }
+      setLoading(false);
+    } catch {
+      setLoading(false);
+    }
+  };
 
-  // Auth listener & scoped real-time Firestore subscriptions
+  // Load initial public catalog from single-flight RAM cache (0 direct unauthenticated Firestore reads)
+  useEffect(() => {
+    void refreshPublicCatalog(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Lightweight catalog-version watcher for all non-admin visitors & attendees (0 DB reads on steady state)
+  useEffect(() => {
+    if (isAdmin) return;
+    let checking = false;
+    const checkVersion = async () => {
+      if (checking || document.visibilityState !== 'visible') return;
+      checking = true;
+      try {
+        const res = await fetch('/api/public/catalog-version');
+        if (!res.ok) return;
+        const info = (await res.json()) as { version?: number; stale?: boolean };
+        if (info.stale || (info.version && info.version !== catalogVersionRef.current)) {
+          await refreshPublicCatalog(true);
+        }
+      } catch {
+        // ignore transient network errors
+      } finally {
+        checking = false;
+      }
+    };
+    const timer = window.setInterval(() => {
+      void checkVersion();
+    }, 15000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void checkVersion();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAdmin]);
+
+  // Auth listener & strictly scoped real-time Firestore subscriptions
   useEffect(() => {
     let unsubs: Unsubscribe[] = [];
     let authGen = 0;
@@ -390,6 +433,7 @@ export default function App() {
       setAuthReady(true);
 
       if (!user) {
+        badgeEnsuringRef.current = null;
         setFavoriteIds([]);
         setBadge(null);
         setAllBadges([]);
@@ -413,123 +457,10 @@ export default function App() {
       }
 
       const userIsAdmin = user.email === ADMIN_EMAIL && user.emailVerified;
-
-      // Ensure personal badge document exists via server-side random regId minting
       const pendingProfile = consumePendingProfile();
       const badgeRef = doc(db, 'badges', user.uid);
-      try {
-        const snap = await getDoc(badgeRef);
-        if (myGen !== authGen) return;
-        if (!snap.exists()) {
-          const idToken = await user.getIdToken();
-          if (myGen !== authGen) return;
-          const res = await fetch('/api/badge/ensure', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${idToken}`,
-            },
-            body: JSON.stringify({
-              name: pendingProfile?.name || user.displayName || undefined,
-              org: pendingProfile?.org || undefined,
-            }),
-          });
-          if (!res.ok) {
-            throw new Error(`badge_init_failed_${res.status}`);
-          }
-        }
-      } catch (err) {
-        console.error('Badge init error:', err);
-      }
 
-      if (myGen !== authGen) return;
-
-      unsubs.push(
-        onSnapshot(
-          collection(db, 'sessions'),
-          (snap) => {
-            const list = snap.docs
-              .map((d) => ({ id: d.id, ...(d.data() as Omit<SessionItem, 'id'>) }))
-              .sort((a, b) => a.day - b.day || a.time.localeCompare(b.time));
-            setSessions(list);
-            setLoading(false);
-          },
-          (err) => handleFirestoreError(err, OperationType.LIST, 'sessions')
-        )
-      );
-
-      unsubs.push(
-        onSnapshot(
-          collection(db, 'speakers'),
-          (snap) => {
-            const list = snap.docs
-              .map((d) => ({ id: d.id, ...(d.data() as Omit<SpeakerItem, 'id'>) }))
-              .sort((a, b) => a.id.localeCompare(b.id));
-            setSpeakers(list);
-          },
-          (err) => handleFirestoreError(err, OperationType.LIST, 'speakers')
-        )
-      );
-
-      unsubs.push(
-        onSnapshot(
-          collection(db, 'venues'),
-          (snap) => {
-            const list = snap.docs
-              .map((d) => ({ id: d.id, ...(d.data() as Omit<VenueZoneItem, 'id'>) }))
-              .sort((a, b) => a.id.localeCompare(b.id));
-            setVenues(list);
-          },
-          (err) => handleFirestoreError(err, OperationType.LIST, 'venues')
-        )
-      );
-
-      unsubs.push(
-        onSnapshot(
-          collection(db, 'announcements'),
-          (snap) => {
-            const list = snap.docs
-              .map((d) => ({ id: d.id, ...(d.data() as Omit<AnnouncementItem, 'id'>) }))
-              .sort((a, b) => tsToMillis(b.createdAt) - tsToMillis(a.createdAt));
-
-            if (!annInitializedRef.current) {
-              list.forEach((a) => knownAnnIdsRef.current.add(a.id));
-              annInitializedRef.current = true;
-            } else {
-              const newlyAdded = list.filter((a) => !knownAnnIdsRef.current.has(a.id));
-              list.forEach((a) => knownAnnIdsRef.current.add(a.id));
-              if (newlyAdded.length > 0 && notifEnabledRef.current) {
-                const newest = newlyAdded[0];
-                setLiveAlertBanner(newest);
-                playAlertChime();
-                if ('Notification' in window && Notification.permission === 'granted') {
-                  const title =
-                    localStorage.getItem('kc27_lang') === 'en' ? newest.titleEn : newest.titleTr;
-                  const body =
-                    localStorage.getItem('kc27_lang') === 'en' ? newest.bodyEn : newest.bodyTr;
-                  void getReadyServiceWorker(3000)
-                    .then((reg) => {
-                      if (reg) {
-                        return reg.showNotification(title, {
-                          body,
-                          icon: '/icons/icon-192.png',
-                          badge: '/icons/icon-192.png',
-                          tag: newest.id,
-                        });
-                      }
-                      new Notification(title, { body, icon: '/icons/icon-192.png', tag: newest.id });
-                      return undefined;
-                    })
-                    .catch(() => {});
-                }
-              }
-            }
-            setAnnouncements(list);
-          },
-          (err) => handleFirestoreError(err, OperationType.LIST, 'announcements')
-        )
-      );
-
+      // Personal bookmarks (always scoped to ownerId)
       unsubs.push(
         onSnapshot(
           query(collection(db, 'favorites'), where('ownerId', '==', user.uid)),
@@ -540,6 +471,7 @@ export default function App() {
         )
       );
 
+      // Personal badge doc (triggers server-side creation once if missing — no redundant pre-getDoc)
       unsubs.push(
         onSnapshot(
           badgeRef,
@@ -551,13 +483,125 @@ export default function App() {
               setBadgeDraftOrg(data.org);
               setBadgeDraftCategory(data.badgeCategory);
               setBadgeDraftCountry(data.country);
+              return;
             }
+            if (badgeEnsuringRef.current === user.uid || myGen !== authGen) return;
+            badgeEnsuringRef.current = user.uid;
+            void user
+              .getIdToken()
+              .then((idToken) =>
+                fetch('/api/badge/ensure', {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${idToken}`,
+                  },
+                  body: JSON.stringify({
+                    name: pendingProfile?.name || user.displayName || undefined,
+                    org: pendingProfile?.org || undefined,
+                  }),
+                })
+              )
+              .then((res) => {
+                if (!res.ok) throw new Error(`badge_init_failed_${res.status}`);
+              })
+              .catch((err) => {
+                badgeEnsuringRef.current = null;
+                console.error('Badge init error:', err);
+              });
           },
           (err) => handleFirestoreError(err, OperationType.GET, `badges/${user.uid}`)
         )
       );
 
+      // Admin-only full real-time collection listeners (attendees read shared catalog from RAM cache)
       if (userIsAdmin) {
+        unsubs.push(
+          onSnapshot(
+            collection(db, 'sessions'),
+            (snap) => {
+              const list = snap.docs
+                .map((d) => ({ id: d.id, ...(d.data() as Omit<SessionItem, 'id'>) }))
+                .sort((a, b) => a.day - b.day || a.time.localeCompare(b.time));
+              setSessions(list);
+              setLoading(false);
+            },
+            (err) => handleFirestoreError(err, OperationType.LIST, 'sessions')
+          )
+        );
+
+        unsubs.push(
+          onSnapshot(
+            collection(db, 'speakers'),
+            (snap) => {
+              const list = snap.docs
+                .map((d) => ({ id: d.id, ...(d.data() as Omit<SpeakerItem, 'id'>) }))
+                .sort((a, b) => a.id.localeCompare(b.id));
+              setSpeakers(list);
+            },
+            (err) => handleFirestoreError(err, OperationType.LIST, 'speakers')
+          )
+        );
+
+        unsubs.push(
+          onSnapshot(
+            collection(db, 'venues'),
+            (snap) => {
+              const list = snap.docs
+                .map((d) => ({ id: d.id, ...(d.data() as Omit<VenueZoneItem, 'id'>) }))
+                .sort((a, b) => a.id.localeCompare(b.id));
+              setVenues(list);
+            },
+            (err) => handleFirestoreError(err, OperationType.LIST, 'venues')
+          )
+        );
+
+        unsubs.push(
+          onSnapshot(
+            collection(db, 'announcements'),
+            (snap) => {
+              const list = snap.docs
+                .map((d) => ({ id: d.id, ...(d.data() as Omit<AnnouncementItem, 'id'>) }))
+                .sort((a, b) => tsToMillis(b.createdAt) - tsToMillis(a.createdAt));
+
+              if (!annInitializedRef.current) {
+                list.forEach((a) => knownAnnIdsRef.current.add(a.id));
+                annInitializedRef.current = true;
+              } else {
+                const newlyAdded = list.filter((a) => !knownAnnIdsRef.current.has(a.id));
+                list.forEach((a) => knownAnnIdsRef.current.add(a.id));
+                if (newlyAdded.length > 0 && notifEnabledRef.current) {
+                  const newest = newlyAdded[0];
+                  setLiveAlertBanner(newest);
+                  playAlertChime();
+                  if ('Notification' in window && Notification.permission === 'granted') {
+                    const title =
+                      localStorage.getItem('kc27_lang') === 'en' ? newest.titleEn : newest.titleTr;
+                    const body =
+                      localStorage.getItem('kc27_lang') === 'en' ? newest.bodyEn : newest.bodyTr;
+                    void getReadyServiceWorker(3000)
+                      .then((reg) => {
+                        if (reg) {
+                          return reg.showNotification(title, {
+                            body,
+                            icon: '/icons/icon-192.png',
+                            badge: '/icons/icon-192.png',
+                            tag: newest.id,
+                          });
+                        }
+                        new Notification(title, { body, icon: '/icons/icon-192.png', tag: newest.id });
+                        return undefined;
+                      })
+                      .catch(() => {});
+                  }
+                }
+              }
+              setAnnouncements(list);
+            },
+            (err) => handleFirestoreError(err, OperationType.LIST, 'announcements')
+          )
+        );
+
         unsubs.push(
           onSnapshot(
             collection(db, 'badges'),
@@ -591,45 +635,6 @@ export default function App() {
             (err) => handleFirestoreError(err, OperationType.LIST, 'questions')
           )
         );
-      } else {
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, 'checkins'), where('attendeeUid', '==', user.uid)),
-            (snap) => {
-              const list = snap.docs
-                .map((d) => ({ id: d.id, ...(d.data() as Omit<CheckInLog, 'id'>) }))
-                .sort((a, b) => tsToMillis(b.createdAt) - tsToMillis(a.createdAt));
-              setCheckIns(list);
-            },
-            (err) => handleFirestoreError(err, OperationType.LIST, 'checkins')
-          )
-        );
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, 'questions'), where('approved', '==', true)),
-            (snap) => {
-              const map: Record<string, QaQuestion> = {};
-              snap.docs.forEach((d) => {
-                map[d.id] = { id: d.id, ...(d.data() as Omit<QaQuestion, 'id'>) };
-              });
-              setApprovedQuestionsMap(map);
-            },
-            (err) => handleFirestoreError(err, OperationType.LIST, 'questions')
-          )
-        );
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, 'questions'), where('authorId', '==', user.uid)),
-            (snap) => {
-              const map: Record<string, QaQuestion> = {};
-              snap.docs.forEach((d) => {
-                map[d.id] = { id: d.id, ...(d.data() as Omit<QaQuestion, 'id'>) };
-              });
-              setOwnQuestionsMap(map);
-            },
-            (err) => handleFirestoreError(err, OperationType.LIST, 'questions')
-          )
-        );
       }
     });
 
@@ -639,6 +644,63 @@ export default function App() {
       unsubAuth();
     };
   }, []);
+
+  // Tab-scoped check-in listener for non-admin attendees (only active on QR Badge tab)
+  useEffect(() => {
+    if (!authUser || isAdmin || activeTab !== 'qr') return;
+    const unsub = onSnapshot(
+      query(collection(db, 'checkins'), where('attendeeUid', '==', authUser.uid)),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<CheckInLog, 'id'>) }))
+          .sort((a, b) => tsToMillis(b.createdAt) - tsToMillis(a.createdAt));
+        setCheckIns(list);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'checkins')
+    );
+    return () => unsub();
+  }, [authUser, isAdmin, activeTab]);
+
+  // Tab- & session-scoped Live Q&A listeners for non-admin attendees (no global questions download)
+  useEffect(() => {
+    if (!authUser || isAdmin || activeTab !== 'qa' || !qaSession) return;
+    setApprovedQuestionsMap({});
+    setOwnQuestionsMap({});
+    const unsubApproved = onSnapshot(
+      query(
+        collection(db, 'questions'),
+        where('sessionId', '==', qaSession),
+        where('approved', '==', true)
+      ),
+      (snap) => {
+        const map: Record<string, QaQuestion> = {};
+        snap.docs.forEach((d) => {
+          map[d.id] = { id: d.id, ...(d.data() as Omit<QaQuestion, 'id'>) };
+        });
+        setApprovedQuestionsMap(map);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'questions')
+    );
+    const unsubOwn = onSnapshot(
+      query(
+        collection(db, 'questions'),
+        where('sessionId', '==', qaSession),
+        where('authorId', '==', authUser.uid)
+      ),
+      (snap) => {
+        const map: Record<string, QaQuestion> = {};
+        snap.docs.forEach((d) => {
+          map[d.id] = { id: d.id, ...(d.data() as Omit<QaQuestion, 'id'>) };
+        });
+        setOwnQuestionsMap(map);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'questions')
+    );
+    return () => {
+      unsubApproved();
+      unsubOwn();
+    };
+  }, [authUser, isAdmin, activeTab, qaSession]);
 
   // Merge approved + own questions for non-admin attendees
   const visibleQuestions = useMemo(() => {
@@ -850,6 +912,7 @@ export default function App() {
     if (!isAdmin) return;
     try {
       await updateDoc(doc(db, 'sessions', session.id), { isLive: !session.isLive });
+      await invalidatePublicCache();
       pushToast(
         !session.isLive
           ? lang === 'tr'
@@ -1078,11 +1141,13 @@ export default function App() {
     try {
       if (action === 'delete') {
         await deleteDoc(ref);
+        await invalidatePublicCache();
         return;
       }
       if (action === 'approve') await updateDoc(ref, { approved: !qItem.approved });
       if (action === 'pin') await updateDoc(ref, { pinned: !qItem.pinned });
       if (action === 'answer') await updateDoc(ref, { answered: !qItem.answered });
+      await invalidatePublicCache();
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `questions/${qItem.id}`);
     }
@@ -1137,7 +1202,7 @@ export default function App() {
 
   const syncPushEnrollment = async (
     user: User,
-    options: { requestBrowserPerm: boolean }
+    options: { requestBrowserPerm: boolean; forceSync?: boolean }
   ): Promise<'webpush' | 'inapp'> => {
     if (
       options.requestBrowserPerm &&
@@ -1147,23 +1212,54 @@ export default function App() {
       await Notification.requestPermission().catch(() => {});
     }
 
-    const idToken = await user.getIdToken();
-    let enrolledWebPush = false;
+    const syncKey = `kc27_push_sync_${user.uid}`;
+    const readCachedSync = (): { mode: 'webpush' | 'inapp'; endpoint: string; lang: string; ts: number } | null => {
+      try {
+        const raw = localStorage.getItem(syncKey);
+        return raw ? (JSON.parse(raw) as { mode: 'webpush' | 'inapp'; endpoint: string; lang: string; ts: number }) : null;
+      } catch {
+        return null;
+      }
+    };
+    const writeCachedSync = (mode: 'webpush' | 'inapp', endpoint: string) => {
+      try {
+        localStorage.setItem(syncKey, JSON.stringify({ mode, endpoint, lang, ts: Date.now() }));
+      } catch {
+        // ignore storage errors
+      }
+    };
 
-    if (
+    const cached = !options.forceSync ? readCachedSync() : null;
+    const cacheFresh = Boolean(cached && Date.now() - cached.ts < 12 * 60 * 60 * 1000);
+    const canWebPush =
       'Notification' in window &&
       Notification.permission === 'granted' &&
       'serviceWorker' in navigator &&
-      'PushManager' in window
-    ) {
+      'PushManager' in window;
+
+    let enrolledWebPush = false;
+
+    if (canWebPush) {
       try {
         const reg = await getReadyServiceWorker(5000);
         if (reg) {
+          let sub = await reg.pushManager.getSubscription();
+          if (
+            cacheFresh &&
+            cached?.mode === 'webpush' &&
+            cached.lang === lang &&
+            sub &&
+            cached.endpoint === sub.endpoint
+          ) {
+            setPushSubscribed(true);
+            setNotifEnabled(true);
+            return 'webpush';
+          }
+
           const keyRes = await fetch('/api/push/vapid-public-key');
           if (keyRes.ok) {
             const { publicKey } = (await keyRes.json()) as { publicKey: string };
             const appServerKey = urlBase64ToUint8Array(publicKey);
-            let sub = await reg.pushManager.getSubscription();
             if (!sub) {
               try {
                 sub = await reg.pushManager.subscribe({
@@ -1180,6 +1276,7 @@ export default function App() {
                 });
               }
             }
+            const idToken = await user.getIdToken();
             const subRes = await fetch('/api/push/subscribe', {
               method: 'POST',
               headers: {
@@ -1194,6 +1291,7 @@ export default function App() {
             });
             if (subRes.ok) {
               enrolledWebPush = true;
+              writeCachedSync('webpush', sub.endpoint);
             }
           }
         }
@@ -1208,8 +1306,15 @@ export default function App() {
       return 'webpush';
     }
 
+    if (cacheFresh && cached?.mode === 'inapp' && cached.lang === lang) {
+      setPushSubscribed(false);
+      setNotifEnabled(true);
+      return 'inapp';
+    }
+
     try {
-      await fetch('/api/push/subscribe', {
+      const idToken = await user.getIdToken();
+      const res = await fetch('/api/push/subscribe', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -1220,6 +1325,9 @@ export default function App() {
           lang,
         }),
       });
+      if (res.ok) {
+        writeCachedSync('inapp', '');
+      }
     } catch {
       // Keep in-app live alerts active even during transient network drops
     }
@@ -1263,7 +1371,10 @@ export default function App() {
       localStorage.setItem(`kc27_notif_welcome_${authUser.uid}`, '1');
       notifEnabledRef.current = true;
       setNotifEnabled(true);
-      const mode = await syncPushEnrollment(authUser, { requestBrowserPerm: false });
+      const mode = await syncPushEnrollment(authUser, {
+        requestBrowserPerm: false,
+        forceSync: true,
+      });
       showImmediateWelcomeNotification(lang);
       setNotifWelcomeModalOpen(false);
       if (mode === 'webpush') {
@@ -1289,6 +1400,7 @@ export default function App() {
     try {
       localStorage.setItem(`kc27_notif_optout_${authUser.uid}`, '1');
       localStorage.setItem(`kc27_notif_welcome_${authUser.uid}`, '1');
+      localStorage.removeItem(`kc27_push_sync_${authUser.uid}`);
       notifEnabledRef.current = false;
       setNotifEnabled(false);
       setPushSubscribed(false);
@@ -1331,7 +1443,10 @@ export default function App() {
         localStorage.removeItem(`kc27_notif_optout_${authUser.uid}`);
         notifEnabledRef.current = true;
         setNotifEnabled(true);
-        const mode = await syncPushEnrollment(authUser, { requestBrowserPerm: false });
+        const mode = await syncPushEnrollment(authUser, {
+          requestBrowserPerm: false,
+          forceSync: true,
+        });
         showImmediateWelcomeNotification(lang);
         pushToast(
           mode === 'webpush' ? t(lang, 'pushEnabledToast') : t(lang, 'notifWelcomeNotice'),

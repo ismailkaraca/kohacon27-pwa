@@ -257,11 +257,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
-  const fetchOverview = async () => {
+  const fetchOverview = async (force = false) => {
     setOverviewLoading(true);
     try {
       const token = await getToken();
-      const res = await fetch('/api/admin/overview', {
+      const res = await fetch(`/api/admin/overview${force ? '?force=1' : ''}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
@@ -673,12 +673,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     try {
       if (action === 'delete') {
         await deleteDoc(ref);
+        await invalidatePublicCache();
         onNotify(isTr ? 'Soru silindi.' : 'Question deleted.', 'info');
         return;
       }
       if (action === 'approve') await updateDoc(ref, { approved: !q.approved });
       if (action === 'pin') await updateDoc(ref, { pinned: !q.pinned });
       if (action === 'answer') await updateDoc(ref, { answered: !q.answered });
+      await invalidatePublicCache();
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `questions/${q.id}`);
     }
@@ -691,6 +693,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       for (const q of pending) {
         await updateDoc(doc(db, 'questions', q.id), { approved: true });
       }
+      await invalidatePublicCache();
       onNotify(
         isTr
           ? `${pending.length} soru topluca onaylandı.`
@@ -928,7 +931,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => void fetchOverview()}
+            onClick={() => void fetchOverview(true)}
             className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold flex items-center gap-1.5 transition"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${overviewLoading ? 'animate-spin' : ''}`} />

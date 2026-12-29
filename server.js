@@ -435,7 +435,24 @@ app.use(express.json());
 
 let bootstrapCache = null;
 let bootstrapCachedAt = 0;
-const CACHE_TTL_MS = 15_000;
+let bootstrapInflight = null;
+let catalogVersion = Date.now();
+const CACHE_TTL_MS = 600_000;
+
+let overviewCache = null;
+let overviewCachedAt = 0;
+const OVERVIEW_TTL_MS = 30_000;
+
+function invalidateCatalogCache() {
+  bootstrapCache = null;
+  bootstrapCachedAt = 0;
+  catalogVersion = Date.now();
+}
+
+function invalidateOverviewCache() {
+  overviewCache = null;
+  overviewCachedAt = 0;
+}
 
 function serializeDoc(docSnap) {
   const data = docSnap.data();
@@ -606,6 +623,7 @@ app.post('/api/push/subscribe', async (req, res) => {
         lang,
         updatedAt: FieldValue.serverTimestamp(),
       });
+      invalidateOverviewCache();
       return res.json({ ok: true, mode: 'inapp' });
     } catch (err) {
       console.error('In-app push subscribe error:', err);
@@ -636,6 +654,7 @@ app.post('/api/push/subscribe', async (req, res) => {
       updatedAt: FieldValue.serverTimestamp(),
     });
     await db.collection('_push_subscriptions').doc(`inapp_${user.uid}`).delete().catch(() => {});
+    invalidateOverviewCache();
     return res.json({ ok: true, mode: 'webpush' });
   } catch (err) {
     console.error('Push subscribe error:', err);
@@ -671,6 +690,7 @@ app.post('/api/push/unsubscribe', async (req, res) => {
       await Promise.all(userSubs.docs.map((d) => d.ref.delete().catch(() => {})));
     }
 
+    invalidateOverviewCache();
     return res.json({ ok: true });
   } catch (err) {
     console.error('Push unsubscribe error:', err);
@@ -703,8 +723,8 @@ app.post('/api/admin/send-notification', async (req, res) => {
       timeLabel,
       createdAt: FieldValue.serverTimestamp(),
     });
-    bootstrapCache = null;
-    bootstrapCachedAt = 0;
+    invalidateCatalogCache();
+    invalidateOverviewCache();
 
     let sentCount = 0;
     let activeSubscribers = 0;
@@ -722,33 +742,37 @@ app.post('/api/admin/send-notification', async (req, res) => {
 
       if (pushDocs.length > 0) {
         await ensureVapidKeys();
-        const results = await Promise.allSettled(
-          pushDocs.map(async (docSnap) => {
-            const data = docSnap.data();
-            const payload = JSON.stringify({
-              title: data.lang === 'en' ? titleEn : titleTr,
-              body: data.lang === 'en' ? bodyEn : bodyTr,
-              tag: annRef.id,
-              url: '/',
-            });
-            try {
-              await webpush.sendNotification(data.subscription, payload);
-              return true;
-            } catch (pushErr) {
-              const statusCode =
-                pushErr && typeof pushErr === 'object' && 'statusCode' in pushErr
-                  ? Number(pushErr.statusCode)
-                  : 0;
-              if (statusCode === 404 || statusCode === 410) {
-                await docSnap.ref.delete().catch(() => {});
-              } else {
-                console.warn('Web push send failed:', statusCode || pushErr);
+        const BATCH_SIZE = 50;
+        for (let i = 0; i < pushDocs.length; i += BATCH_SIZE) {
+          const chunk = pushDocs.slice(i, i + BATCH_SIZE);
+          const results = await Promise.allSettled(
+            chunk.map(async (docSnap) => {
+              const data = docSnap.data();
+              const payload = JSON.stringify({
+                title: data.lang === 'en' ? titleEn : titleTr,
+                body: data.lang === 'en' ? bodyEn : bodyTr,
+                tag: annRef.id,
+                url: '/',
+              });
+              try {
+                await webpush.sendNotification(data.subscription, payload);
+                return true;
+              } catch (pushErr) {
+                const statusCode =
+                  pushErr && typeof pushErr === 'object' && 'statusCode' in pushErr
+                    ? Number(pushErr.statusCode)
+                    : 0;
+                if (statusCode === 404 || statusCode === 410) {
+                  await docSnap.ref.delete().catch(() => {});
+                } else {
+                  console.warn('Web push send failed:', statusCode || pushErr);
+                }
+                return false;
               }
-              return false;
-            }
-          })
-        );
-        sentCount = results.filter((r) => r.status === 'fulfilled' && r.value === true).length;
+            })
+          );
+          sentCount += results.filter((r) => r.status === 'fulfilled' && r.value === true).length;
+        }
       }
     } catch (pushSetupErr) {
       console.error('Web push broadcast warning:', pushSetupErr);
@@ -772,6 +796,11 @@ app.get('/api/admin/overview', async (req, res) => {
   const admin = await verifyAdminRequest(req, res);
   if (!admin) return;
 
+  const now = Date.now();
+  if (req.query.force !== '1' && overviewCache && now - overviewCachedAt < OVERVIEW_TTL_MS) {
+    return res.json(overviewCache);
+  }
+
   try {
     const [favSnap, pushSnap] = await Promise.all([
       db.collection('favorites').get(),
@@ -786,11 +815,13 @@ app.get('/api/admin/overview', async (req, res) => {
     const uniqueSubscriberUids = new Set(
       pushSnap.docs.map((docSnap) => docSnap.data()?.uid).filter(Boolean)
     );
-    return res.json({
+    overviewCache = {
       totalFavorites: favSnap.size,
       favoritesBySession,
       pushSubscribersCount: uniqueSubscriberUids.size || pushSnap.size,
-    });
+    };
+    overviewCachedAt = now;
+    return res.json(overviewCache);
   } catch (err) {
     console.error('Admin overview error:', err);
     return res.status(503).json({ error: 'Unable to load admin overview right now.' });
@@ -800,55 +831,75 @@ app.get('/api/admin/overview', async (req, res) => {
 app.post('/api/admin/invalidate-cache', async (req, res) => {
   const admin = await verifyAdminRequest(req, res);
   if (!admin) return;
-  bootstrapCache = null;
-  bootstrapCachedAt = 0;
-  return res.json({ ok: true });
+  invalidateCatalogCache();
+  return res.json({ ok: true, version: catalogVersion });
+});
+
+app.get('/api/public/catalog-version', (_req, res) => {
+  const now = Date.now();
+  const fresh = Boolean(bootstrapCache && now - bootstrapCachedAt < CACHE_TTL_MS);
+  res.set('Cache-Control', 'no-store');
+  return res.json({
+    version: fresh ? bootstrapCache.version : catalogVersion,
+    stale: !fresh,
+  });
 });
 
 app.get('/api/public/bootstrap', async (_req, res) => {
+  res.set('Cache-Control', 'no-store');
   try {
-    await ensureSeedData();
     const now = Date.now();
     if (bootstrapCache && now - bootstrapCachedAt < CACHE_TTL_MS) {
       return res.json(bootstrapCache);
     }
 
-    const [sessionsSnap, speakersSnap, venuesSnap, annSnap, qSnap] = await Promise.all([
-      db.collection('sessions').get(),
-      db.collection('speakers').get(),
-      db.collection('venues').get(),
-      db.collection('announcements').get(),
-      db.collection('questions').where('approved', '==', true).get(),
-    ]);
+    if (!bootstrapInflight) {
+      bootstrapInflight = (async () => {
+        await ensureSeedData();
+        const [sessionsSnap, speakersSnap, venuesSnap, annSnap, qSnap] = await Promise.all([
+          db.collection('sessions').get(),
+          db.collection('speakers').get(),
+          db.collection('venues').get(),
+          db.collection('announcements').get(),
+          db.collection('questions').where('approved', '==', true).get(),
+        ]);
 
-    const sessions = sessionsSnap.docs
-      .map(serializeDoc)
-      .sort((a, b) => a.day - b.day || String(a.time).localeCompare(String(b.time)));
-    const speakers = speakersSnap.docs
-      .map(serializeDoc)
-      .sort((a, b) => String(a.id).localeCompare(String(b.id)));
-    const venues = venuesSnap.docs
-      .map(serializeDoc)
-      .sort((a, b) => String(a.id).localeCompare(String(b.id)));
-    const announcements = annSnap.docs
-      .map(serializeDoc)
-      .map(({ authorId: _omit, ...rest }) => ({ ...rest, authorId: '' }))
-      .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
-    const questions = qSnap.docs
-      .map(serializeDoc)
-      .map(({ authorId: _omitAuthor, voterIds: _omitVoters, ...rest }) => ({
-        ...rest,
-        authorId: '',
-        voterIds: [],
-      }))
-      .sort((a, b) => {
-        if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
-        return Number(b.votes || 0) - Number(a.votes || 0);
+        const sessions = sessionsSnap.docs
+          .map(serializeDoc)
+          .sort((a, b) => a.day - b.day || String(a.time).localeCompare(String(b.time)));
+        const speakers = speakersSnap.docs
+          .map(serializeDoc)
+          .sort((a, b) => String(a.id).localeCompare(String(b.id)));
+        const venues = venuesSnap.docs
+          .map(serializeDoc)
+          .sort((a, b) => String(a.id).localeCompare(String(b.id)));
+        const announcements = annSnap.docs
+          .map(serializeDoc)
+          .map(({ authorId: _omit, ...rest }) => ({ ...rest, authorId: '' }))
+          .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+        const questions = qSnap.docs
+          .map(serializeDoc)
+          .map(({ authorId: _omitAuthor, voterIds: _omitVoters, ...rest }) => ({
+            ...rest,
+            authorId: '',
+            voterIds: [],
+          }))
+          .sort((a, b) => {
+            if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+            return Number(b.votes || 0) - Number(a.votes || 0);
+          });
+
+        const version = Date.now();
+        catalogVersion = version;
+        bootstrapCache = { version, sessions, speakers, venues, announcements, questions };
+        bootstrapCachedAt = version;
+        return bootstrapCache;
+      })().finally(() => {
+        bootstrapInflight = null;
       });
+    }
 
-    bootstrapCache = { sessions, speakers, venues, announcements, questions };
-    bootstrapCachedAt = now;
-    return res.json(bootstrapCache);
+    return res.json(await bootstrapInflight);
   } catch (err) {
     console.error('Bootstrap error:', err);
     return res.status(503).json({ error: 'Unable to load conference data right now.' });

@@ -107,6 +107,7 @@ export interface QaQuestion {
 }
 
 export interface BootstrapPayload {
+  version?: number;
   sessions: SessionItem[];
   speakers: SpeakerItem[];
   venues: VenueZoneItem[];
