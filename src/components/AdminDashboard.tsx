@@ -910,13 +910,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   return (
     <div className="space-y-5 pb-10">
       {/* Admin Top Header Card */}
-      <div className="bg-slate-900 text-white rounded-3xl p-5 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="bg-slate-900 text-white rounded-3xl p-5 md:p-6 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <div className="w-11 h-11 rounded-2xl bg-koha-600 flex items-center justify-center shrink-0">
             <ShieldCheck className="w-6 h-6" />
           </div>
           <div>
-            <h2 className="text-lg font-extrabold leading-tight">
+            <h2 className="text-lg md:text-xl font-extrabold leading-tight">
               {isTr ? 'KohaCon27 Yönetim Paneli' : 'KohaCon27 Admin Console'}
             </h2>
             <p className="text-xs text-slate-300 mt-0.5">
@@ -945,8 +945,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
       </div>
 
-      {/* Section Navigation */}
-      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+      {/* Mobile / Tablet Section Navigation */}
+      <div className="lg:hidden flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
         {navTabs.map((tab) => {
           const active = section === tab.id;
           return (
@@ -980,6 +980,57 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         })}
       </div>
 
+      {/* Desktop Sidebar + Active Workspace */}
+      <div className="lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start">
+        <aside className="hidden lg:flex lg:flex-col lg:col-span-3 lg:sticky lg:top-20 bg-white rounded-3xl border border-stone-200 p-3 shadow-sm space-y-1">
+          {navTabs.map((tab) => {
+            const active = section === tab.id;
+            return (
+              <button
+                type="button"
+                key={tab.id}
+                onClick={() => setSection(tab.id)}
+                className={`w-full px-3.5 py-2.5 rounded-2xl text-xs font-bold flex items-center justify-between transition ${
+                  active
+                    ? 'bg-koha-600 text-white shadow-sm'
+                    : 'text-slate-700 hover:bg-stone-50 hover:text-slate-900'
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  {tab.icon}
+                  <span className="truncate">{tab.label}</span>
+                </span>
+                {tab.badge !== undefined && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold shrink-0 ${
+                      tab.id === 'qa' && pendingQuestionsCount > 0 && !active
+                        ? 'bg-rose-600 text-white'
+                        : active
+                        ? 'bg-white/20 text-white'
+                        : 'bg-stone-100 text-slate-600'
+                    }`}
+                  >
+                    {tab.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+          <div className="pt-2 mt-2 border-t border-stone-100">
+            <button
+              type="button"
+              onClick={onBack}
+              className="w-full px-3.5 py-2.5 rounded-2xl text-xs font-bold text-slate-600 hover:bg-stone-100 hover:text-slate-900 flex items-center gap-2 transition"
+            >
+              <ArrowLeft className="w-4 h-4 shrink-0" />
+              <span className="truncate">
+                {isTr ? 'Katılımcı Görünümü' : 'Attendee View'}
+              </span>
+            </button>
+          </div>
+        </aside>
+
+        <div className="lg:col-span-9 min-w-0 space-y-5">
       {/* 1. OVERVIEW */}
       {section === 'overview' && (
         <div className="space-y-5">
@@ -1576,7 +1627,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </form>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
             {visibleSpeakers.map((sp) => {
               const linkedCount = sessions.filter((s) => s.speakerIds.includes(sp.id)).length;
               return (
@@ -2029,10 +2080,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* 6. ANNOUNCEMENTS CRUD */}
       {section === 'announcements' && (
-        <div className="space-y-4">
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
           <form
             onSubmit={(e) => void handleSaveAnnouncement(e)}
-            className="bg-white rounded-2xl border border-koha-200 p-5 shadow-sm space-y-3"
+            className="xl:col-span-5 xl:sticky xl:top-20 bg-white rounded-2xl border border-koha-200 p-5 shadow-sm space-y-3"
           >
             <div className="flex items-center justify-between">
               <div>
@@ -2064,7 +2115,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </button>
               )}
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 gap-2.5">
               <input
                 type="text"
                 required
@@ -2083,7 +2134,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 className="px-3 py-2 rounded-xl border border-stone-200 text-xs"
               />
               <textarea
-                rows={2}
+                rows={3}
                 required
                 maxLength={2000}
                 value={annBodyTr}
@@ -2124,7 +2175,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </form>
 
-          <div className="bg-white rounded-2xl border border-stone-200 divide-y divide-stone-100 shadow-sm overflow-hidden">
+          <div className="xl:col-span-7 bg-white rounded-2xl border border-stone-200 divide-y divide-stone-100 shadow-sm overflow-hidden">
             {announcements.map((a) => (
               <div
                 key={a.id}
@@ -2281,7 +2332,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </form>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
             {venues.map((v) => {
               const nextSes = v.nextSessionId
                 ? sessions.find((s) => s.id === v.nextSessionId)
@@ -2318,6 +2369,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         </div>
       )}
+        </div>
+      </div>
     </div>
   );
 };

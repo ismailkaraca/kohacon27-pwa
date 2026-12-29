@@ -1706,315 +1706,389 @@ export default function App() {
   ];
 
   return (
-    <div
-      className={`relative mx-auto min-h-screen w-full ${
-        inAdminView ? 'max-w-5xl' : 'max-w-lg'
-      } bg-rami-bg shadow-2xl sm:border-x sm:border-stone-300 flex flex-col transition-all duration-200`}
-    >
+    <div className="relative min-h-screen w-full bg-rami-bg flex flex-col">
       {/* Sticky Header */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-rami-stone px-3.5 py-2.5 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-koha-600 to-bosphorus-600 text-white flex flex-col items-center justify-center font-extrabold leading-none shadow-sm shrink-0">
-            <span className="text-[10px] tracking-tighter opacity-90">KC</span>
-            <span className="text-xs -mt-0.5">27</span>
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <h1 className="text-sm font-extrabold tracking-tight text-slate-900 truncate">
-                KohaCon27
-              </h1>
-              <span className="px-1.5 py-0.5 rounded-md bg-koha-50 text-koha-700 text-[9px] font-bold uppercase tracking-wider shrink-0">
-                İstanbul
-              </span>
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-rami-stone">
+        <div className="max-w-7xl mx-auto w-full px-3.5 sm:px-6 lg:px-8 py-2.5 md:py-3 flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('schedule');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className="flex items-center gap-2.5 min-w-0 text-left shrink-0"
+          >
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-koha-600 to-bosphorus-600 text-white flex flex-col items-center justify-center font-extrabold leading-none shadow-sm shrink-0">
+              <span className="text-[10px] tracking-tighter opacity-90">KC</span>
+              <span className="text-xs -mt-0.5">27</span>
             </div>
-            <p className="text-[11px] font-medium text-slate-500 truncate">
-              {t(lang, 'subtitle')}
-            </p>
-          </div>
-        </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <h1 className="text-sm md:text-base font-extrabold tracking-tight text-slate-900 truncate">
+                  KohaCon27
+                </h1>
+                <span className="px-1.5 py-0.5 rounded-md bg-koha-50 text-koha-700 text-[9px] font-bold uppercase tracking-wider shrink-0">
+                  İstanbul
+                </span>
+              </div>
+              <p className="text-[11px] font-medium text-slate-500 truncate max-w-[160px] sm:max-w-none">
+                {t(lang, 'subtitle')}
+              </p>
+            </div>
+          </button>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          {isAdmin && (
+          {/* Desktop Center Navigation */}
+          <nav
+            aria-label="Main Navigation"
+            className="hidden md:flex items-center gap-1 bg-stone-100 p-1 rounded-2xl border border-stone-200"
+          >
+            {navItems.map((item) => {
+              const active = activeTab === item.key;
+              return (
+                <button
+                  type="button"
+                  key={item.key}
+                  onClick={() => {
+                    setActiveTab(item.key);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs transition flex items-center gap-1.5 whitespace-nowrap [&_svg]:w-4 [&_svg]:h-4 ${
+                    active
+                      ? 'bg-white text-koha-700 shadow-sm font-bold'
+                      : 'text-slate-600 hover:text-slate-900 font-semibold'
+                  }`}
+                >
+                  {item.icon}
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab(activeTab === 'admin' ? 'schedule' : 'admin');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className={`relative px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition flex items-center gap-1 border ${
+                  activeTab === 'admin'
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
+                }`}
+                aria-label={t(lang, 'adminBtn')}
+              >
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                <span className="whitespace-nowrap">{t(lang, 'adminBtn')}</span>
+                {pendingQaCount > 0 && activeTab !== 'admin' && (
+                  <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-600 text-white text-[9px] font-extrabold flex items-center justify-center ring-2 ring-white">
+                    {pendingQaCount > 9 ? '9+' : pendingQaCount}
+                  </span>
+                )}
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={() => {
-                setActiveTab(activeTab === 'admin' ? 'schedule' : 'admin');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className={`relative px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition flex items-center gap-1 border ${
-                activeTab === 'admin'
-                  ? 'bg-slate-900 text-white border-slate-900'
-                  : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
-              }`}
-              aria-label={t(lang, 'adminBtn')}
+              onClick={handleToggleLanguage}
+              className="px-2 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 border border-stone-200 text-[11px] font-bold text-slate-700 transition flex items-center gap-1"
+              aria-label="Change Language"
             >
-              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-              <span className="whitespace-nowrap">{t(lang, 'adminBtn')}</span>
-              {pendingQaCount > 0 && activeTab !== 'admin' && (
-                <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-600 text-white text-[9px] font-extrabold flex items-center justify-center ring-2 ring-white">
-                  {pendingQaCount > 9 ? '9+' : pendingQaCount}
+              <Globe className="w-3.5 h-3.5 text-bosphorus-600" />
+              <span>{isTr ? 'EN' : 'TR'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPwaModalOpen(true)}
+              className="p-2 rounded-xl bg-koha-50 hover:bg-koha-100 text-koha-700 border border-koha-100 transition"
+              aria-label="Install App"
+            >
+              <Download className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={handleOpenAnnouncements}
+              className="relative p-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-700 border border-stone-200 transition"
+              aria-label="Announcements"
+            >
+              <Bell className="w-4 h-4" />
+              {unreadCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center shadow ring-2 ring-white">
+                  {unreadCount > 9 ? '9+' : unreadCount}
                 </span>
               )}
             </button>
-          )}
 
-          <button
-            type="button"
-            onClick={handleToggleLanguage}
-            className="px-2 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 border border-stone-200 text-[11px] font-bold text-slate-700 transition flex items-center gap-1"
-            aria-label="Change Language"
-          >
-            <Globe className="w-3.5 h-3.5 text-bosphorus-600" />
-            <span>{isTr ? 'EN' : 'TR'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setPwaModalOpen(true)}
-            className="p-2 rounded-xl bg-koha-50 hover:bg-koha-100 text-koha-700 border border-koha-100 transition"
-            aria-label="Install App"
-          >
-            <Download className="w-4 h-4" />
-          </button>
-
-          <button
-            type="button"
-            onClick={handleOpenAnnouncements}
-            className="relative p-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-700 border border-stone-200 transition"
-            aria-label="Announcements"
-          >
-            <Bell className="w-4 h-4" />
-            {unreadCount > 0 && (
-              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center shadow ring-2 ring-white">
-                {unreadCount > 9 ? '9+' : unreadCount}
-              </span>
+            {authReady && (
+              authUser ? (
+                <div className="flex items-center gap-1.5">
+                  <span className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-stone-50 border border-stone-200 text-[11px] font-semibold text-slate-700 max-w-[150px] truncate">
+                    {authUser.displayName || badge?.name || authUser.email || (isTr ? 'Katılımcı' : 'Attendee')}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void signOutUser()}
+                    className="p-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 border border-stone-200 text-slate-700 transition flex items-center gap-1"
+                    title={t(lang, 'signOutBtn')}
+                    aria-label={t(lang, 'signOutBtn')}
+                  >
+                    <LogOut className="w-4 h-4" />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void ensureSignedIn()}
+                  className="px-2.5 md:px-4 py-1.5 md:py-2 rounded-xl bg-koha-600 hover:bg-koha-700 text-white text-[11px] md:text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap shadow-sm"
+                >
+                  <LogIn className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t(lang, 'gmailSignInHeader')}</span>
+                </button>
+              )
             )}
-          </button>
-
-          {authReady && (
-            authUser ? (
-              <button
-                type="button"
-                onClick={() => void signOutUser()}
-                className="p-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 border border-stone-200 text-slate-700 transition flex items-center gap-1"
-                title={t(lang, 'signOutBtn')}
-                aria-label={t(lang, 'signOutBtn')}
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => void ensureSignedIn()}
-                className="px-2 py-1.5 rounded-xl bg-koha-600 hover:bg-koha-700 text-white text-[11px] font-bold transition flex items-center gap-1 whitespace-nowrap"
-              >
-                <LogIn className="w-3.5 h-3.5 shrink-0" />
-                <span>{t(lang, 'gmailSignInHeader')}</span>
-              </button>
-            )
-          )}
+          </div>
         </div>
       </header>
 
-      {/* Offline Banner */}
-      {isOffline && (
-        <div className="mx-4 mt-3 px-3.5 py-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold flex items-center gap-2">
-          <WifiOff className="w-4 h-4 text-amber-600 shrink-0" />
-          <span>{t(lang, 'offlineNotice')}</span>
-        </div>
-      )}
-
-      {/* Embedded Webview Sign-In Fallback */}
-      {showAuthFallback && !authUser && (
-        <div className="mx-4 mt-3 p-3.5 rounded-2xl bg-bosphorus-50 border border-bosphorus-100 text-xs text-bosphorus-700 space-y-2">
-          <p className="font-medium">{t(lang, 'authFallbackHint')}</p>
-          <a
-            href={getStandaloneUrl()}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-bosphorus-600 text-white font-bold"
-          >
-            <ExternalLink className="w-3.5 h-3.5" />
-            {t(lang, 'openInBrowser')}
-          </a>
-        </div>
-      )}
-
-      {/* Live Notification Banner */}
-      {liveAlertBanner && (
-        <div className="mx-4 mt-3 p-3.5 rounded-2xl bg-slate-900 text-white shadow-lg border border-slate-700 flex items-start gap-3">
-          <div className="w-8 h-8 rounded-xl bg-rose-500/20 text-rose-300 flex items-center justify-center shrink-0 mt-0.5">
-            <BellRing className="w-4 h-4" />
+      {/* Top Banners Container */}
+      <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8">
+        {/* Offline Banner */}
+        {isOffline && (
+          <div className="mt-3 px-3.5 py-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold flex items-center gap-2">
+            <WifiOff className="w-4 h-4 text-amber-600 shrink-0" />
+            <span>{t(lang, 'offlineNotice')}</span>
           </div>
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-1.5 mb-0.5">
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-600 text-[9px] font-extrabold uppercase tracking-wider">
-                <Radio className="w-2.5 h-2.5" />
-                {t(lang, 'liveAlertLabel')}
-              </span>
-              <span className="text-[10px] text-slate-400 truncate">
-                {liveAlertBanner.timeLabel}
-              </span>
+        )}
+
+        {/* Embedded Webview Sign-In Fallback */}
+        {showAuthFallback && !authUser && (
+          <div className="mt-3 p-3.5 rounded-2xl bg-bosphorus-50 border border-bosphorus-100 text-xs text-bosphorus-700 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <p className="font-medium">{t(lang, 'authFallbackHint')}</p>
+            <a
+              href={getStandaloneUrl()}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-bosphorus-600 text-white font-bold w-fit"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              {t(lang, 'openInBrowser')}
+            </a>
+          </div>
+        )}
+
+        {/* Live Notification Banner */}
+        {liveAlertBanner && (
+          <div className="mt-3 p-3.5 rounded-2xl bg-slate-900 text-white shadow-lg border border-slate-700 flex items-start gap-3">
+            <div className="w-8 h-8 rounded-xl bg-rose-500/20 text-rose-300 flex items-center justify-center shrink-0 mt-0.5">
+              <BellRing className="w-4 h-4" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-1.5 mb-0.5">
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-600 text-[9px] font-extrabold uppercase tracking-wider">
+                  <Radio className="w-2.5 h-2.5" />
+                  {t(lang, 'liveAlertLabel')}
+                </span>
+                <span className="text-[10px] text-slate-400 truncate">
+                  {liveAlertBanner.timeLabel}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setLiveAlertBanner(null);
+                  handleOpenAnnouncements();
+                }}
+                className="text-left w-full"
+              >
+                <p className="text-xs font-bold leading-snug">
+                  {isTr ? liveAlertBanner.titleTr : liveAlertBanner.titleEn}
+                </p>
+                <p className="text-[11px] text-slate-300 mt-0.5 line-clamp-2 leading-relaxed">
+                  {isTr ? liveAlertBanner.bodyTr : liveAlertBanner.bodyEn}
+                </p>
+              </button>
             </div>
             <button
               type="button"
-              onClick={() => {
-                setLiveAlertBanner(null);
-                handleOpenAnnouncements();
-              }}
-              className="text-left w-full"
+              onClick={() => setLiveAlertBanner(null)}
+              className="p-1 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white shrink-0"
+              aria-label="Close"
             >
-              <p className="text-xs font-bold leading-snug">
-                {isTr ? liveAlertBanner.titleTr : liveAlertBanner.titleEn}
-              </p>
-              <p className="text-[11px] text-slate-300 mt-0.5 line-clamp-2 leading-relaxed">
-                {isTr ? liveAlertBanner.bodyTr : liveAlertBanner.bodyEn}
-              </p>
+              <X className="w-4 h-4" />
             </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setLiveAlertBanner(null)}
-            className="p-1 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white shrink-0"
-            aria-label="Close"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
+        )}
 
-      {/* Attendee Sign-In Card or Signed-In Profile & Alerts Bar */}
-      {!inAdminView && authReady && (
-        !authUser ? (
-          <div className="mx-4 mt-3 p-4 rounded-2xl bg-gradient-to-br from-koha-600 to-bosphorus-600 text-white shadow-sm space-y-3">
-            <div className="space-y-1">
-              <h2 className="text-sm font-extrabold leading-snug">
-                {t(lang, 'gmailCardTitle')}
-              </h2>
-              <p className="text-[11px] text-white/90 leading-relaxed">
-                {t(lang, 'gmailCardDesc')}
-              </p>
-            </div>
-            <div className="space-y-2">
-              <button
-                type="button"
-                disabled={authBusy}
-                onClick={() => void handleDirectGoogleSignIn()}
-                className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-stone-50 disabled:opacity-70 text-slate-900 font-bold text-xs shadow-sm transition flex items-center justify-center gap-2"
-              >
-                <LogIn className="w-4 h-4 text-koha-600 shrink-0" />
-                <span>{t(lang, 'gmailCardBtn')}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => void ensureSignedIn('email-login')}
-                className="w-full py-2 px-4 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 text-white font-bold text-xs transition flex items-center justify-center gap-2"
-              >
-                <Mail className="w-3.5 h-3.5 shrink-0" />
-                <span>{t(lang, 'otherSignInBtn')}</span>
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="mx-4 mt-3 px-3.5 py-2.5 rounded-2xl bg-white border border-stone-200 shadow-sm flex items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2.5 min-w-0">
-              {authUser.photoURL ? (
-                <img
-                  src={authUser.photoURL}
-                  alt={authUser.displayName || badge?.name || authUser.email || ''}
-                  className="w-8 h-8 rounded-full object-cover border border-stone-200 shrink-0"
-                  referrerPolicy="no-referrer"
-                />
-              ) : (
-                <div className="w-8 h-8 rounded-full bg-koha-600 text-white text-xs font-extrabold flex items-center justify-center shrink-0">
-                  {(authUser.displayName || badge?.name || authUser.email || 'K')
-                    .slice(0, 1)
-                    .toUpperCase()}
-                </div>
-              )}
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-slate-900 truncate leading-tight">
-                  {authUser.displayName ||
-                    badge?.name ||
-                    authUser.email ||
-                    (isTr ? 'Katılımcı' : 'Attendee')}
-                </p>
-                <p className="text-[10px] text-slate-500 truncate leading-tight mt-0.5">
-                  {authUser.email ||
-                    (authUser.isAnonymous
-                      ? badge?.org || (isTr ? 'Misafir Katılımcı' : 'Guest Attendee')
-                      : '')}
+        {/* Attendee Sign-In Hero or Signed-In Profile & Admin Bar */}
+        {!inAdminView && authReady && (
+          !authUser ? (
+            <div className="mt-3 p-4 md:p-6 rounded-3xl bg-gradient-to-br from-koha-600 via-koha-600 to-bosphorus-600 text-white shadow-sm flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+              <div className="space-y-1">
+                <h2 className="text-sm md:text-lg font-extrabold leading-snug">
+                  {t(lang, 'gmailCardTitle')}
+                </h2>
+                <p className="text-[11px] md:text-xs text-white/90 leading-relaxed max-w-2xl">
+                  {t(lang, 'gmailCardDesc')}
                 </p>
               </div>
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={() => void handleDirectGoogleSignIn()}
+                  className="w-full sm:w-auto py-2.5 px-5 rounded-xl bg-white hover:bg-stone-50 disabled:opacity-70 text-slate-900 font-bold text-xs shadow-sm transition flex items-center justify-center gap-2 whitespace-nowrap"
+                >
+                  <LogIn className="w-4 h-4 text-koha-600 shrink-0" />
+                  <span>{t(lang, 'gmailCardBtn')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void ensureSignedIn('email-login')}
+                  className="w-full sm:w-auto py-2.5 px-5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 text-white font-bold text-xs transition flex items-center justify-center gap-2 whitespace-nowrap"
+                >
+                  <Mail className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t(lang, 'otherSignInBtn')}</span>
+                </button>
+              </div>
             </div>
-            <button
-              type="button"
-              disabled={pushBusy}
-              onClick={() => void handleProfileNotifClick()}
-              className={`shrink-0 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition flex items-center gap-1.5 disabled:opacity-60 ${
-                notifEnabled
-                  ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200'
-                  : 'bg-stone-100 hover:bg-stone-200 text-slate-600 border-stone-200'
-              }`}
-            >
-              {notifEnabled ? (
-                <Bell className="w-3.5 h-3.5 shrink-0" />
-              ) : (
-                <BellOff className="w-3.5 h-3.5 shrink-0" />
-              )}
-              <span className="whitespace-nowrap">
-                {pushBusy
-                  ? t(lang, 'pushWorking')
-                  : notifEnabled
-                  ? t(lang, 'pushActiveBtn')
-                  : t(lang, 'notifOffBtn')}
-              </span>
-            </button>
-          </div>
-        )
-      )}
+          ) : (
+            <div className={`mt-3 grid grid-cols-1 ${isAdmin ? 'lg:grid-cols-12' : ''} gap-3 items-stretch`}>
+              <div className={`${isAdmin ? 'lg:col-span-5' : ''} px-3.5 md:px-4 py-2.5 rounded-2xl bg-white border border-stone-200 shadow-sm flex items-center justify-between gap-2.5`}>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {authUser.photoURL ? (
+                    <img
+                      src={authUser.photoURL}
+                      alt={authUser.displayName || badge?.name || authUser.email || ''}
+                      className="w-8 h-8 md:w-9 md:h-9 rounded-full object-cover border border-stone-200 shrink-0"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <div className="w-8 h-8 md:w-9 md:h-9 rounded-full bg-koha-600 text-white text-xs font-extrabold flex items-center justify-center shrink-0">
+                      {(authUser.displayName || badge?.name || authUser.email || 'K')
+                        .slice(0, 1)
+                        .toUpperCase()}
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <p className="text-xs md:text-sm font-bold text-slate-900 truncate leading-tight">
+                      {authUser.displayName ||
+                        badge?.name ||
+                        authUser.email ||
+                        (isTr ? 'Katılımcı' : 'Attendee')}
+                    </p>
+                    <p className="text-[10px] md:text-[11px] text-slate-500 truncate leading-tight mt-0.5">
+                      {authUser.email ||
+                        (authUser.isAnonymous
+                          ? badge?.org || (isTr ? 'Misafir Katılımcı' : 'Guest Attendee')
+                          : '')}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {!isAdmin && (
+                    <div className="hidden md:flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOnlyFavorites(true);
+                          setActiveTab('schedule');
+                        }}
+                        className="px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-[11px] font-bold flex items-center gap-1 transition"
+                      >
+                        <Star className="w-3.5 h-3.5 fill-current" />
+                        <span>
+                          {t(lang, 'mySchedule')} ({favoriteIds.length})
+                        </span>
+                      </button>
+                      {badge?.regId && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQrSubTab('badge');
+                            setActiveTab('qr');
+                          }}
+                          className="px-2.5 py-1.5 rounded-xl bg-bosphorus-50 hover:bg-bosphorus-100 border border-bosphorus-100 text-bosphorus-700 text-[11px] font-mono font-bold flex items-center gap-1 transition"
+                        >
+                          <QrCode className="w-3.5 h-3.5" />
+                          <span>{badge.regId}</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    disabled={pushBusy}
+                    onClick={() => void handleProfileNotifClick()}
+                    className={`shrink-0 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition flex items-center gap-1.5 disabled:opacity-60 ${
+                      notifEnabled
+                        ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200'
+                        : 'bg-stone-100 hover:bg-stone-200 text-slate-600 border-stone-200'
+                    }`}
+                  >
+                    {notifEnabled ? (
+                      <Bell className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <BellOff className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span className="whitespace-nowrap">
+                      {pushBusy
+                        ? t(lang, 'pushWorking')
+                        : notifEnabled
+                        ? t(lang, 'pushActiveBtn')
+                        : t(lang, 'notifOffBtn')}
+                    </span>
+                  </button>
+                </div>
+              </div>
 
-      {/* Admin Quick Action Bar */}
-      {isAdmin && !inAdminView && (
-        <div className="mx-4 mt-2.5 p-3 rounded-2xl bg-amber-50 border border-amber-200 space-y-2">
-          <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-amber-900">
-            <ShieldCheck className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-            <span>{t(lang, 'adminQuickLabel')}</span>
-          </div>
-          <div className="grid grid-cols-3 gap-1.5">
-            <button
-              type="button"
-              onClick={() => setSendNotifModalOpen(true)}
-              className="py-2 px-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold transition flex items-center justify-center gap-1"
-            >
-              <Send className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">{t(lang, 'sendNotifBtn')}</span>
-            </button>
-            <button
-              type="button"
-              onClick={openNewSessionModal}
-              className="py-2 px-2 rounded-xl bg-koha-600 hover:bg-koha-700 text-white text-[11px] font-bold transition flex items-center justify-center gap-1"
-            >
-              <Plus className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">{t(lang, 'addSessionBtn')}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('admin');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className="py-2 px-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold transition flex items-center justify-center gap-1"
-            >
-              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">{t(lang, 'openAdminBtn')}</span>
-            </button>
-          </div>
-        </div>
-      )}
+              {isAdmin && (
+                <div className="lg:col-span-7 p-3 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                  <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-amber-900 shrink-0">
+                    <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0" />
+                    <span>{t(lang, 'adminQuickLabel')}</span>
+                  </div>
+                  <div className="grid grid-cols-3 sm:flex sm:items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSendNotifModalOpen(true)}
+                      className="py-2 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold transition flex items-center justify-center gap-1.5 whitespace-nowrap"
+                    >
+                      <Send className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{t(lang, 'sendNotifBtn')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={openNewSessionModal}
+                      className="py-2 px-3 rounded-xl bg-koha-600 hover:bg-koha-700 text-white text-[11px] font-bold transition flex items-center justify-center gap-1.5 whitespace-nowrap"
+                    >
+                      <Plus className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{t(lang, 'addSessionBtn')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTab('admin');
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      className="py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold transition flex items-center justify-center gap-1.5 whitespace-nowrap"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{t(lang, 'openAdminBtn')}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )
+        )}
+      </div>
 
       {/* Main Content */}
-      <main className="flex-1 px-4 pt-4 pb-24 space-y-4 overflow-x-hidden">
+      <main className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-4 md:pt-6 pb-24 md:pb-12 space-y-4">
         {loading ? (
           <div className="bg-white rounded-2xl border border-stone-200 p-10 text-center space-y-3">
             <div className="w-8 h-8 rounded-full border-4 border-koha-100 border-t-koha-600 animate-spin mx-auto" />
@@ -2024,236 +2098,376 @@ export default function App() {
           <>
             {/* MODULE 1: SCHEDULE */}
             {activeTab === 'schedule' && (
-              <section className="space-y-4">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-koha-50 border border-koha-100 text-koha-700 text-[10px] font-bold mb-1">
-                      <Sparkles className="w-3 h-3" /> {t(lang, 'officialTag')}
+              <section className="lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start space-y-4 lg:space-y-0">
+                <div className="lg:col-span-8 xl:col-span-9 space-y-4 min-w-0">
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                    <div>
+                      <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-koha-50 border border-koha-100 text-koha-700 text-[10px] font-bold mb-1">
+                        <Sparkles className="w-3 h-3" /> {t(lang, 'officialTag')}
+                      </div>
+                      <h2 className="text-lg md:text-2xl font-extrabold text-slate-900 leading-tight">
+                        {t(lang, 'scheduleTitle')}
+                      </h2>
+                      <p className="text-xs text-slate-500 mt-0.5">{t(lang, 'scheduleDesc')}</p>
                     </div>
-                    <h2 className="text-lg font-extrabold text-slate-900 leading-tight">
-                      {t(lang, 'scheduleTitle')}
-                    </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">{t(lang, 'scheduleDesc')}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setOnlyFavorites((v) => !v)}
-                    className={`shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition ${
-                      onlyFavorites
-                        ? 'bg-koha-600 text-white border-koha-600 shadow-sm'
-                        : 'bg-white text-slate-700 border-stone-200 hover:bg-stone-50'
-                    }`}
-                  >
-                    <Star className={`w-3.5 h-3.5 ${onlyFavorites ? 'fill-current' : ''}`} />
-                    {t(lang, 'mySchedule')} ({favoriteIds.length})
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
-                  {DAYS.map((d) => (
-                    <button
-                      type="button"
-                      key={d.id}
-                      onClick={() => setScheduleDay(d.id)}
-                      className={`shrink-0 px-3 py-2 rounded-2xl border text-left transition ${
-                        scheduleDay === d.id
-                          ? 'bg-koha-600 text-white border-koha-600 shadow-sm'
-                          : 'bg-white text-slate-700 border-stone-200 hover:border-koha-500'
-                      }`}
-                    >
-                      <p className="text-[11px] font-extrabold leading-none">
-                        {isTr ? d.dateTr : d.dateEn}
-                      </p>
-                      <p
-                        className={`text-[10px] mt-1 ${
-                          scheduleDay === d.id ? 'text-koha-100' : 'text-slate-500'
+                    <div className="flex items-center gap-2 shrink-0">
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={openNewSessionModal}
+                          className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-koha-600 hover:bg-koha-700 text-white text-xs font-bold shadow-sm transition"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          {t(lang, 'addSessionBtn')}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setOnlyFavorites((v) => !v)}
+                        className={`shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition ${
+                          onlyFavorites
+                            ? 'bg-koha-600 text-white border-koha-600 shadow-sm'
+                            : 'bg-white text-slate-700 border-stone-200 hover:bg-stone-50'
                         }`}
                       >
-                        {isTr ? d.labelTr : d.labelEn}
-                      </p>
-                    </button>
-                  ))}
-                </div>
+                        <Star className={`w-3.5 h-3.5 ${onlyFavorites ? 'fill-current' : ''}`} />
+                        {t(lang, 'mySchedule')} ({favoriteIds.length})
+                      </button>
+                    </div>
+                  </div>
 
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
-                  {HALLS.map((h) => (
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 md:grid md:grid-cols-5 md:gap-2 md:overflow-visible">
+                    {DAYS.map((d) => (
+                      <button
+                        type="button"
+                        key={d.id}
+                        onClick={() => setScheduleDay(d.id)}
+                        className={`shrink-0 px-3 py-2 rounded-2xl border text-left transition ${
+                          scheduleDay === d.id
+                            ? 'bg-koha-600 text-white border-koha-600 shadow-sm'
+                            : 'bg-white text-slate-700 border-stone-200 hover:border-koha-500'
+                        }`}
+                      >
+                        <p className="text-[11px] font-extrabold leading-none">
+                          {isTr ? d.dateTr : d.dateEn}
+                        </p>
+                        <p
+                          className={`text-[10px] mt-1 ${
+                            scheduleDay === d.id ? 'text-koha-100' : 'text-slate-500'
+                          }`}
+                        >
+                          {isTr ? d.labelTr : d.labelEn}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+                    {HALLS.map((h) => (
+                      <button
+                        type="button"
+                        key={h.id}
+                        onClick={() => setScheduleHall(h.id)}
+                        className={`shrink-0 px-3 py-1.5 rounded-full text-[11px] font-semibold border transition ${
+                          scheduleHall === h.id
+                            ? 'bg-bosphorus-600 text-white border-bosphorus-600'
+                            : 'bg-white text-slate-600 border-stone-200 hover:border-stone-300'
+                        }`}
+                      >
+                        {isTr ? h.tr : h.en}
+                      </button>
+                    ))}
+                  </div>
+
+                  {isAdmin && (
                     <button
                       type="button"
-                      key={h.id}
-                      onClick={() => setScheduleHall(h.id)}
-                      className={`shrink-0 px-3 py-1.5 rounded-full text-[11px] font-semibold border transition ${
-                        scheduleHall === h.id
-                          ? 'bg-bosphorus-600 text-white border-bosphorus-600'
-                          : 'bg-white text-slate-600 border-stone-200 hover:border-stone-300'
-                      }`}
+                      onClick={openNewSessionModal}
+                      className="sm:hidden w-full py-2.5 px-3 rounded-xl bg-koha-600 hover:bg-koha-700 text-white text-xs font-bold shadow-sm transition flex items-center justify-center gap-1.5"
                     >
-                      {isTr ? h.tr : h.en}
+                      <Plus className="w-4 h-4" />
+                      {t(lang, 'addSessionBtn')}
                     </button>
-                  ))}
-                </div>
+                  )}
 
-                {isAdmin && (
-                  <button
-                    type="button"
-                    onClick={openNewSessionModal}
-                    className="w-full py-2.5 px-3 rounded-xl bg-koha-600 hover:bg-koha-700 text-white text-xs font-bold shadow-sm transition flex items-center justify-center gap-1.5"
-                  >
-                    <Plus className="w-4 h-4" />
-                    {t(lang, 'addSessionBtn')}
-                  </button>
-                )}
-
-                <div className="space-y-3">
-                  {filteredSessions.length === 0 ? (
-                    <div className="bg-white rounded-2xl border border-stone-200 p-8 text-center space-y-2">
-                      <CalendarX className="w-8 h-8 text-slate-400 mx-auto" />
-                      <p className="text-sm font-semibold text-slate-700">
-                        {t(lang, 'noSessions')}
-                      </p>
-                    </div>
-                  ) : (
-                    filteredSessions.map((s) => {
-                      const fav = favoriteIds.includes(s.id);
-                      const sessionSpeakers = s.speakerIds
-                        .map((id) => speakers.find((sp) => sp.id === id))
-                        .filter((x): x is SpeakerItem => Boolean(x));
-                      const hallObj = HALLS.find((h) => h.id === s.hall);
-                      return (
-                        <article
-                          key={s.id}
-                          className={`bg-white rounded-2xl border ${
-                            s.isLive ? 'border-koha-500 ring-1 ring-koha-100' : 'border-stone-200'
-                          } p-4 shadow-sm space-y-3`}
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-stone-100 text-slate-700 text-[11px] font-bold">
-                                <Clock className="w-3 h-3" /> {s.time}
-                              </span>
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-bosphorus-50 text-bosphorus-700 text-[11px] font-semibold">
-                                <MapPin className="w-3 h-3" />{' '}
-                                {hallObj ? (isTr ? hallObj.tr : hallObj.en) : s.hall}
-                              </span>
-                              {s.isLive && (
-                                <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-extrabold">
-                                  <span className="w-2 h-2 rounded-full bg-rose-600 live-dot" />
-                                  {t(lang, 'liveBadge')}
-                                </span>
-                              )}
-                              {isAdmin && (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleToggleLiveSession(s)}
-                                    className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[10px] font-bold text-slate-700"
-                                  >
-                                    {s.isLive ? t(lang, 'stopLive') : t(lang, 'markLive')}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => openEditSessionModal(s)}
-                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-[10px] font-bold text-amber-800"
-                                  >
-                                    <Edit3 className="w-3 h-3" />
-                                    {t(lang, 'editBtn')}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleDeleteSessionDirect(s)}
-                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[10px] font-bold text-rose-700"
-                                    aria-label={t(lang, 'deleteBtn')}
-                                  >
-                                    <Trash2 className="w-3 h-3" />
-                                    {t(lang, 'deleteBtn')}
-                                  </button>
-                                </>
-                              )}
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => void handleToggleFavorite(s.id)}
-                              className={`p-2 rounded-xl border transition shrink-0 ${
-                                fav
-                                  ? 'bg-amber-50 border-amber-200 text-amber-600'
-                                  : 'bg-stone-50 border-stone-200 text-slate-400 hover:text-slate-600'
-                              }`}
-                              aria-label="Favorite"
-                            >
-                              <Star className={`w-4 h-4 ${fav ? 'fill-current' : ''}`} />
-                            </button>
-                          </div>
-
-                          <div>
-                            <h3 className="text-sm font-bold text-slate-900 leading-snug">
-                              {isTr ? s.titleTr : s.titleEn}
-                            </h3>
-                            <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                              {isTr ? s.descTr : s.descEn}
-                            </p>
-                          </div>
-
-                          <div className="pt-2.5 border-t border-stone-100 flex items-center justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              {sessionSpeakers.map((sp) => (
+                  <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5">
+                    {filteredSessions.length === 0 ? (
+                      <div className="xl:col-span-2 bg-white rounded-2xl border border-stone-200 p-8 text-center space-y-2">
+                        <CalendarX className="w-8 h-8 text-slate-400 mx-auto" />
+                        <p className="text-sm font-semibold text-slate-700">
+                          {t(lang, 'noSessions')}
+                        </p>
+                      </div>
+                    ) : (
+                      filteredSessions.map((s) => {
+                        const fav = favoriteIds.includes(s.id);
+                        const sessionSpeakers = s.speakerIds
+                          .map((id) => speakers.find((sp) => sp.id === id))
+                          .filter((x): x is SpeakerItem => Boolean(x));
+                        const hallObj = HALLS.find((h) => h.id === s.hall);
+                        return (
+                          <article
+                            key={s.id}
+                            className={`bg-white rounded-2xl border ${
+                              s.isLive ? 'border-koha-500 ring-1 ring-koha-100' : 'border-stone-200'
+                            } p-4 shadow-sm flex flex-col justify-between gap-3`}
+                          >
+                            <div className="space-y-3">
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-stone-100 text-slate-700 text-[11px] font-bold">
+                                    <Clock className="w-3 h-3" /> {s.time}
+                                  </span>
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-bosphorus-50 text-bosphorus-700 text-[11px] font-semibold">
+                                    <MapPin className="w-3 h-3" />{' '}
+                                    {hallObj ? (isTr ? hallObj.tr : hallObj.en) : s.hall}
+                                  </span>
+                                  {s.isLive && (
+                                    <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-extrabold">
+                                      <span className="w-2 h-2 rounded-full bg-rose-600 live-dot" />
+                                      {t(lang, 'liveBadge')}
+                                    </span>
+                                  )}
+                                  {isAdmin && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleToggleLiveSession(s)}
+                                        className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[10px] font-bold text-slate-700"
+                                      >
+                                        {s.isLive ? t(lang, 'stopLive') : t(lang, 'markLive')}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => openEditSessionModal(s)}
+                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-[10px] font-bold text-amber-800"
+                                      >
+                                        <Edit3 className="w-3 h-3" />
+                                        {t(lang, 'editBtn')}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleDeleteSessionDirect(s)}
+                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[10px] font-bold text-rose-700"
+                                        aria-label={t(lang, 'deleteBtn')}
+                                      >
+                                        <Trash2 className="w-3 h-3" />
+                                        {t(lang, 'deleteBtn')}
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
                                 <button
                                   type="button"
-                                  key={sp.id}
-                                  onClick={() => setSelectedSpeaker(sp)}
-                                  className="inline-flex items-center gap-1.5 pr-2.5 py-1 rounded-full bg-stone-50 hover:bg-stone-100 border border-stone-200 transition"
+                                  onClick={() => void handleToggleFavorite(s.id)}
+                                  className={`p-2 rounded-xl border transition shrink-0 ${
+                                    fav
+                                      ? 'bg-amber-50 border-amber-200 text-amber-600'
+                                      : 'bg-stone-50 border-stone-200 text-slate-400 hover:text-slate-600'
+                                  }`}
+                                  aria-label="Favorite"
                                 >
-                                  <span
-                                    className={`w-5 h-5 rounded-full ${sp.color} text-white text-[10px] font-bold flex items-center justify-center`}
-                                  >
-                                    {sp.initials}
-                                  </span>
-                                  <span className="text-[11px] font-semibold text-slate-700">
-                                    {sp.name}
-                                  </span>
+                                  <Star className={`w-4 h-4 ${fav ? 'fill-current' : ''}`} />
                                 </button>
-                              ))}
+                              </div>
+
+                              <div>
+                                <h3 className="text-sm font-bold text-slate-900 leading-snug">
+                                  {isTr ? s.titleTr : s.titleEn}
+                                </h3>
+                                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                                  {isTr ? s.descTr : s.descEn}
+                                </p>
+                              </div>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setQaSession(s.id);
-                                setActiveTab('qa');
-                                window.scrollTo({ top: 0, behavior: 'smooth' });
-                              }}
-                              className="text-[11px] font-bold text-koha-600 hover:text-koha-700 shrink-0 flex items-center gap-1"
-                            >
-                              {t(lang, 'askQa')} <ArrowRight className="w-3 h-3" />
-                            </button>
-                          </div>
-                        </article>
-                      );
-                    })
-                  )}
+
+                            <div className="pt-2.5 border-t border-stone-100 flex items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {sessionSpeakers.map((sp) => (
+                                  <button
+                                    type="button"
+                                    key={sp.id}
+                                    onClick={() => setSelectedSpeaker(sp)}
+                                    className="inline-flex items-center gap-1.5 pr-2.5 py-1 rounded-full bg-stone-50 hover:bg-stone-100 border border-stone-200 transition"
+                                  >
+                                    <span
+                                      className={`w-5 h-5 rounded-full ${sp.color} text-white text-[10px] font-bold flex items-center justify-center`}
+                                    >
+                                      {sp.initials}
+                                    </span>
+                                    <span className="text-[11px] font-semibold text-slate-700">
+                                      {sp.name}
+                                    </span>
+                                  </button>
+                                ))}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setQaSession(s.id);
+                                  setActiveTab('qa');
+                                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                                }}
+                                className="text-[11px] font-bold text-koha-600 hover:text-koha-700 shrink-0 flex items-center gap-1"
+                              >
+                                {t(lang, 'askQa')} <ArrowRight className="w-3 h-3" />
+                              </button>
+                            </div>
+                          </article>
+                        );
+                      })
+                    )}
+                  </div>
                 </div>
+
+                {/* Desktop Right Info Rail */}
+                <aside className="hidden lg:block lg:col-span-4 xl:col-span-3 space-y-4 sticky top-20">
+                  <div className="bg-white rounded-3xl border border-stone-200 p-4 shadow-sm space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                        <BellRing className="w-3.5 h-3.5 text-koha-600" />
+                        <span>{isTr ? 'Son Duyurular' : 'Latest Alerts'}</span>
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={handleOpenAnnouncements}
+                        className="text-[11px] font-bold text-koha-600 hover:text-koha-700"
+                      >
+                        {isTr ? 'Tümünü Gör' : 'View All'}
+                      </button>
+                    </div>
+                    <div className="divide-y divide-stone-100">
+                      {announcements.slice(0, 3).map((a) => (
+                        <button
+                          type="button"
+                          key={a.id}
+                          onClick={handleOpenAnnouncements}
+                          className="w-full text-left py-2.5 first:pt-0 last:pb-0 space-y-0.5 hover:opacity-80 transition"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-xs font-bold text-slate-900 truncate">
+                              {isTr ? a.titleTr : a.titleEn}
+                            </p>
+                            <span className="text-[10px] font-semibold text-slate-400 shrink-0">
+                              {a.timeLabel}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-500 line-clamp-2 leading-snug">
+                            {isTr ? a.bodyTr : a.bodyEn}
+                          </p>
+                        </button>
+                      ))}
+                    </div>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => setSendNotifModalOpen(true)}
+                        className="w-full py-2 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        {t(lang, 'sendNotifBtn')}
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="bg-white rounded-3xl border border-stone-200 p-4 shadow-sm space-y-3">
+                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                      {isTr ? 'Konferans Özeti' : 'Event Summary'}
+                    </h3>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setOnlyFavorites((v) => !v)}
+                        className="p-3 rounded-2xl bg-amber-50 border border-amber-100 text-left hover:border-amber-300 transition"
+                      >
+                        <p className="text-lg font-extrabold text-amber-700 leading-none">
+                          {favoriteIds.length}
+                        </p>
+                        <p className="text-[10px] font-bold text-amber-900/80 mt-1">
+                          {t(lang, 'mySchedule')}
+                        </p>
+                      </button>
+                      <div className="p-3 rounded-2xl bg-koha-50 border border-koha-100">
+                        <p className="text-lg font-extrabold text-koha-700 leading-none">
+                          {sessions.length}
+                        </p>
+                        <p className="text-[10px] font-bold text-koha-900/80 mt-1">
+                          {isTr ? 'Toplam Oturum' : 'Total Sessions'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQrSubTab('badge');
+                        setActiveTab('qr');
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      className="w-full p-3 rounded-2xl bg-bosphorus-50 hover:bg-bosphorus-100 border border-bosphorus-100 text-left flex items-center justify-between gap-2 transition"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-bosphorus-700">
+                          {t(lang, 'tabBadge')}
+                        </p>
+                        <p className="text-[10px] text-slate-600 truncate font-mono mt-0.5">
+                          {authUser && badge?.regId
+                            ? badge.regId
+                            : isTr
+                            ? 'Giriş Yap & Kart Oluştur'
+                            : 'Sign In & Get Badge'}
+                        </p>
+                      </div>
+                      <QrCode className="w-5 h-5 text-bosphorus-600 shrink-0" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTab('map');
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      className="w-full p-3 rounded-2xl bg-rami-bg hover:bg-stone-100 border border-stone-200 text-left flex items-center justify-between gap-2 transition"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-slate-800">
+                          {isTr ? 'Rami Kütüphanesi' : 'Rami Library'}
+                        </p>
+                        <p className="text-[10px] text-slate-500 truncate mt-0.5">
+                          {isTr ? 'İnteraktif salon krokisi' : 'Interactive venue map'}
+                        </p>
+                      </div>
+                      <MapIcon className="w-5 h-5 text-slate-600 shrink-0" />
+                    </button>
+                  </div>
+                </aside>
               </section>
             )}
 
             {/* MODULE 2: SPEAKERS */}
             {activeTab === 'speakers' && (
               <section className="space-y-4">
-                <div>
-                  <h2 className="text-lg font-extrabold text-slate-900">
-                    {t(lang, 'speakersTitle')}
-                  </h2>
-                  <p className="text-xs text-slate-500">{t(lang, 'speakersDesc')}</p>
+                <div className="flex flex-col md:flex-row md:items-end justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg md:text-2xl font-extrabold text-slate-900">
+                      {t(lang, 'speakersTitle')}
+                    </h2>
+                    <p className="text-xs text-slate-500">{t(lang, 'speakersDesc')}</p>
+                  </div>
+
+                  <div className="relative w-full md:w-96 shrink-0">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={speakerSearch}
+                      onChange={(e) => setSpeakerSearch(e.target.value)}
+                      placeholder={t(lang, 'searchPlaceholder')}
+                      className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-white border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-koha-600 transition"
+                    />
+                  </div>
                 </div>
 
-                <div className="relative">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={speakerSearch}
-                    onChange={(e) => setSpeakerSearch(e.target.value)}
-                    placeholder={t(lang, 'searchPlaceholder')}
-                    className="w-full pl-10 pr-4 py-3 rounded-2xl bg-white border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-koha-600 transition"
-                  />
-                </div>
-
-                <div className="space-y-3">
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
                   {filteredSpeakers.map((sp) => {
                     const count = sessions.filter((s) => s.speakerIds.includes(sp.id)).length;
                     return (
@@ -2295,58 +2509,71 @@ export default function App() {
             {/* MODULE 3: QR BADGE & STAFF SCANNER */}
             {activeTab === 'qr' && (
               <section className="space-y-4">
-                <div>
-                  <h2 className="text-lg font-extrabold text-slate-900">{t(lang, 'qrTitle')}</h2>
-                  <p className="text-xs text-slate-500">{t(lang, 'qrDesc')}</p>
-                </div>
+                <div className="flex flex-col md:flex-row md:items-end justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg md:text-2xl font-extrabold text-slate-900">
+                      {t(lang, 'qrTitle')}
+                    </h2>
+                    <p className="text-xs text-slate-500">{t(lang, 'qrDesc')}</p>
+                  </div>
 
-                <div className="grid grid-cols-2 gap-1.5 p-1 bg-stone-200/70 rounded-2xl">
-                  <button
-                    type="button"
-                    onClick={() => setQrSubTab('badge')}
-                    className={`py-2 rounded-xl text-xs font-bold transition ${
-                      qrSubTab === 'badge' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
-                    }`}
-                  >
-                    {t(lang, 'tabBadge')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setQrSubTab('scanner')}
-                    className={`py-2 rounded-xl text-xs font-bold transition ${
-                      qrSubTab === 'scanner'
-                        ? 'bg-white text-slate-900 shadow-sm'
-                        : 'text-slate-600'
-                    }`}
-                  >
-                    {t(lang, 'tabScanner')} {isAdmin ? `(${checkIns.length})` : ''}
-                  </button>
+                  <div className="grid grid-cols-2 gap-1.5 p-1 bg-stone-200/70 rounded-2xl w-full md:w-80 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setQrSubTab('badge')}
+                      className={`py-2 rounded-xl text-xs font-bold transition ${
+                        qrSubTab === 'badge' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                      }`}
+                    >
+                      {t(lang, 'tabBadge')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setQrSubTab('scanner')}
+                      className={`py-2 rounded-xl text-xs font-bold transition ${
+                        qrSubTab === 'scanner'
+                          ? 'bg-white text-slate-900 shadow-sm'
+                          : 'text-slate-600'
+                      }`}
+                    >
+                      {t(lang, 'tabScanner')} {isAdmin ? `(${checkIns.length})` : ''}
+                    </button>
+                  </div>
                 </div>
 
                 {qrSubTab === 'badge' ? (
                   !authUser ? (
-                    <div className="bg-white rounded-3xl border border-stone-200 p-6 text-center space-y-4 shadow-sm">
+                    <div className="max-w-xl mx-auto bg-white rounded-3xl border border-stone-200 p-6 md:p-8 text-center space-y-4 shadow-sm">
                       <div className="w-14 h-14 rounded-2xl bg-koha-50 text-koha-700 mx-auto flex items-center justify-center">
                         <QrCode className="w-7 h-7" />
                       </div>
-                      <p className="text-xs text-slate-600 max-w-xs mx-auto leading-relaxed">
+                      <p className="text-xs md:text-sm text-slate-600 max-w-md mx-auto leading-relaxed">
                         {t(lang, 'signInToBadge')}
                       </p>
-                      <button
-                        type="button"
-                        onClick={() => void ensureSignedIn()}
-                        className="px-5 py-2.5 rounded-xl bg-koha-600 hover:bg-koha-700 text-white text-xs font-bold transition inline-flex items-center gap-2"
-                      >
-                        <LogIn className="w-4 h-4" />
-                        {isTr
-                          ? 'Giriş Yap (Google / E-posta / Misafir)'
-                          : 'Sign In (Google / Email / Guest)'}
-                      </button>
+                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5">
+                        <button
+                          type="button"
+                          disabled={authBusy}
+                          onClick={() => void handleDirectGoogleSignIn()}
+                          className="px-5 py-2.5 rounded-xl bg-koha-600 hover:bg-koha-700 disabled:opacity-60 text-white text-xs font-bold transition inline-flex items-center justify-center gap-2 whitespace-nowrap"
+                        >
+                          <LogIn className="w-4 h-4 shrink-0" />
+                          <span>{t(lang, 'gmailCardBtn')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void ensureSignedIn('email-login')}
+                          className="px-5 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 border border-stone-200 text-slate-800 text-xs font-bold transition inline-flex items-center justify-center gap-2 whitespace-nowrap"
+                        >
+                          <Mail className="w-4 h-4 shrink-0" />
+                          <span>{t(lang, 'otherSignInBtn')}</span>
+                        </button>
+                      </div>
                     </div>
                   ) : (
-                    <>
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                       {badge && (
-                        <div className="bg-white rounded-3xl border border-stone-200 shadow-sm overflow-hidden">
+                        <div className="lg:col-span-5 bg-white rounded-3xl border border-stone-200 shadow-sm overflow-hidden">
                           <div className="bg-gradient-to-br from-koha-700 via-koha-600 to-bosphorus-700 p-5 text-white flex items-start justify-between gap-2">
                             <div>
                               <span className="inline-block px-2.5 py-0.5 rounded-full bg-white/20 text-[10px] font-bold uppercase tracking-wider">
@@ -2399,12 +2626,12 @@ export default function App() {
 
                       <form
                         onSubmit={(e) => void handleSaveBadge(e)}
-                        className="bg-white rounded-2xl border border-stone-200 p-4 space-y-3"
+                        className={`${badge ? 'lg:col-span-7' : 'lg:col-span-12 max-w-xl mx-auto w-full'} bg-white rounded-3xl border border-stone-200 p-5 md:p-6 space-y-4 shadow-sm`}
                       >
                         <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">
                           {t(lang, 'editBadge')}
                         </h4>
-                        <div className="grid grid-cols-1 gap-2.5">
+                        <div className="grid grid-cols-1 gap-3">
                           <input
                             type="text"
                             required
@@ -2423,7 +2650,7 @@ export default function App() {
                             placeholder="Organization"
                             className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-koha-600"
                           />
-                          <div className="grid grid-cols-2 gap-2">
+                          <div className="grid grid-cols-2 gap-3">
                             <select
                               value={badgeDraftCategory}
                               onChange={(e) =>
@@ -2456,23 +2683,23 @@ export default function App() {
                           {t(lang, 'updateQr')}
                         </button>
                       </form>
-                    </>
+                    </div>
                   )
                 ) : !isAdmin ? (
-                  <div className="bg-white rounded-3xl border border-stone-200 p-6 text-center space-y-3 shadow-sm">
+                  <div className="max-w-xl mx-auto bg-white rounded-3xl border border-stone-200 p-6 md:p-8 text-center space-y-3 shadow-sm">
                     <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 mx-auto flex items-center justify-center">
                       <Lock className="w-6 h-6" />
                     </div>
                     <h3 className="text-sm font-extrabold text-slate-900">
                       {t(lang, 'staffLockedTitle')}
                     </h3>
-                    <p className="text-xs text-slate-600 max-w-xs mx-auto leading-relaxed">
+                    <p className="text-xs text-slate-600 max-w-sm mx-auto leading-relaxed">
                       {t(lang, 'staffLockedDesc')}
                     </p>
                   </div>
                 ) : (
-                  <>
-                    <div className="bg-slate-900 rounded-3xl p-5 text-white space-y-4 shadow-lg">
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                    <div className="lg:col-span-5 bg-slate-900 rounded-3xl p-5 text-white space-y-4 shadow-lg">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
                           <span className="w-2.5 h-2.5 rounded-full bg-koha-500 live-dot" />
@@ -2544,7 +2771,7 @@ export default function App() {
                       </div>
                     </div>
 
-                    <div className="bg-white rounded-2xl border border-stone-200 p-4 space-y-2.5">
+                    <div className="lg:col-span-7 bg-white rounded-3xl border border-stone-200 p-5 space-y-2.5 shadow-sm">
                       <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">
                         {t(lang, 'recentCheckins')}
                       </h4>
@@ -2586,7 +2813,7 @@ export default function App() {
                         )}
                       </div>
                     </div>
-                  </>
+                  </div>
                 )}
               </section>
             )}
@@ -2595,11 +2822,12 @@ export default function App() {
             {activeTab === 'map' && currentVenue && (
               <section className="space-y-4">
                 <div>
-                  <h2 className="text-lg font-extrabold text-slate-900">{t(lang, 'mapTitle')}</h2>
+                  <h2 className="text-lg md:text-2xl font-extrabold text-slate-900">{t(lang, 'mapTitle')}</h2>
                   <p className="text-xs text-slate-500">{t(lang, 'mapDesc')}</p>
                 </div>
 
-                <div className="bg-white rounded-3xl border border-stone-200 p-3 shadow-sm">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                <div className="lg:col-span-7 bg-white rounded-3xl border border-stone-200 p-4 md:p-6 shadow-sm">
                   <svg
                     viewBox="0 0 400 290"
                     className="w-full h-auto select-none"
@@ -2852,7 +3080,7 @@ export default function App() {
                   </svg>
                 </div>
 
-                <div className="bg-white rounded-2xl border border-koha-100 p-4 shadow-sm space-y-3">
+                <div className="lg:col-span-5 lg:sticky lg:top-20 bg-white rounded-3xl border border-koha-100 p-5 shadow-sm space-y-3">
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <span className="inline-block px-2.5 py-0.5 rounded-lg bg-koha-50 text-koha-700 text-[11px] font-bold">
@@ -2910,6 +3138,7 @@ export default function App() {
                     {t(lang, 'openGoogleMaps')}
                   </a>
                 </div>
+                </div>
               </section>
             )}
 
@@ -2918,7 +3147,7 @@ export default function App() {
               <section className="space-y-4">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <h2 className="text-lg font-extrabold text-slate-900">{t(lang, 'qaTitle')}</h2>
+                    <h2 className="text-lg md:text-2xl font-extrabold text-slate-900">{t(lang, 'qaTitle')}</h2>
                     <p className="text-xs text-slate-500">{t(lang, 'qaDesc')}</p>
                   </div>
                   {isAdmin && (
@@ -2943,55 +3172,59 @@ export default function App() {
                   </div>
                 )}
 
-                <div className="bg-white rounded-2xl border border-stone-200 p-3.5 space-y-1.5">
-                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    {t(lang, 'selectSession')}
-                  </label>
-                  <select
-                    value={qaSession}
-                    onChange={(e) => setQaSession(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl bg-rami-bg border border-stone-200 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-koha-600"
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                <div className="lg:col-span-5 lg:sticky lg:top-20 space-y-4">
+                  <div className="bg-white rounded-3xl border border-stone-200 p-4 space-y-1.5 shadow-sm">
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      {t(lang, 'selectSession')}
+                    </label>
+                    <select
+                      value={qaSession}
+                      onChange={(e) => setQaSession(e.target.value)}
+                      className="w-full px-3 py-2.5 rounded-xl bg-rami-bg border border-stone-200 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-koha-600"
+                    >
+                      {sessions.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          Day {s.day} ({s.hall}) — {isTr ? s.titleTr : s.titleEn}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <form
+                    onSubmit={(e) => void handleSubmitQa(e)}
+                    className="bg-white rounded-3xl border border-stone-200 p-4 space-y-3 shadow-sm"
                   >
-                    {sessions.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        Day {s.day} ({s.hall}) — {isTr ? s.titleTr : s.titleEn}
-                      </option>
-                    ))}
-                  </select>
+                    <textarea
+                      rows={3}
+                      required
+                      maxLength={1000}
+                      value={qaText}
+                      onChange={(e) => setQaText(e.target.value)}
+                      placeholder={t(lang, 'qaPlaceholder')}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-rami-bg border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-koha-600 resize-none"
+                    />
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={qaAnon}
+                          onChange={(e) => setQaAnon(e.target.checked)}
+                          className="rounded border-stone-300 text-koha-600 focus:ring-koha-600"
+                        />
+                        <span>{t(lang, 'anonymousLabel')}</span>
+                      </label>
+                      <button
+                        type="submit"
+                        className="px-4 py-2 rounded-xl bg-koha-600 hover:bg-koha-700 text-white text-xs font-bold transition flex items-center gap-1.5"
+                      >
+                        <Send className="w-3.5 h-3.5" /> {t(lang, 'sendQuestion')}
+                      </button>
+                    </div>
+                  </form>
                 </div>
 
-                <form
-                  onSubmit={(e) => void handleSubmitQa(e)}
-                  className="bg-white rounded-2xl border border-stone-200 p-3.5 space-y-2.5 shadow-sm"
-                >
-                  <textarea
-                    rows={2}
-                    required
-                    maxLength={1000}
-                    value={qaText}
-                    onChange={(e) => setQaText(e.target.value)}
-                    placeholder={t(lang, 'qaPlaceholder')}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-rami-bg border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-koha-600 resize-none"
-                  />
-                  <div className="flex items-center justify-between gap-2">
-                    <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={qaAnon}
-                        onChange={(e) => setQaAnon(e.target.checked)}
-                        className="rounded border-stone-300 text-koha-600 focus:ring-koha-600"
-                      />
-                      <span>{t(lang, 'anonymousLabel')}</span>
-                    </label>
-                    <button
-                      type="submit"
-                      className="px-4 py-2 rounded-xl bg-koha-600 hover:bg-koha-700 text-white text-xs font-bold transition flex items-center gap-1.5"
-                    >
-                      <Send className="w-3.5 h-3.5" /> {t(lang, 'sendQuestion')}
-                    </button>
-                  </div>
-                </form>
-
+                <div className="lg:col-span-7 space-y-4">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-slate-500">
                     {filteredQuestions.length} {t(lang, 'questionsCount')}
@@ -3124,6 +3357,8 @@ export default function App() {
                     })
                   )}
                 </div>
+                </div>
+                </div>
               </section>
             )}
             {/* MODULE 6: ADMIN CONSOLE */}
@@ -3151,9 +3386,9 @@ export default function App() {
         )}
       </main>
 
-      {/* Bottom Navigation Bar */}
+      {/* Bottom Navigation Bar (mobile only; desktop uses sticky top nav) */}
       {!inAdminView && (
-        <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-lg z-30 bg-white/95 backdrop-blur-md border-t border-rami-stone px-2 py-1.5 shadow-[0_-4px_20px_rgba(30,41,59,0.06)]">
+        <nav className="fixed bottom-0 inset-x-0 w-full z-30 md:hidden bg-white/95 backdrop-blur-md border-t border-rami-stone px-2 py-1.5 shadow-[0_-4px_20px_rgba(30,41,59,0.06)]">
           <div className="grid grid-cols-5 gap-1">
             {navItems.map((item) => {
               const active = activeTab === item.key;
@@ -3740,7 +3975,79 @@ export default function App() {
       {/* Multi-Method Attendee Sign-In Modal */}
       {authModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl p-5 space-y-4 max-h-[92vh] overflow-y-auto">
+          <div className="bg-white w-full max-w-md md:max-w-3xl rounded-3xl shadow-2xl overflow-hidden max-h-[92vh] md:grid md:grid-cols-12">
+            {/* Desktop Left Branded Panel */}
+            <div className="hidden md:flex md:col-span-5 bg-gradient-to-br from-koha-700 via-koha-600 to-bosphorus-700 text-white p-6 flex-col justify-between">
+              <div className="space-y-4">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/25 flex flex-col items-center justify-center font-extrabold leading-none shrink-0">
+                    <span className="text-[10px] tracking-tighter opacity-90">KC</span>
+                    <span className="text-xs -mt-0.5">27</span>
+                  </div>
+                  <div>
+                    <p className="text-base font-extrabold leading-tight">KohaCon27 İstanbul</p>
+                    <p className="text-[11px] text-white/80">{t(lang, 'subtitle')}</p>
+                  </div>
+                </div>
+
+                <div className="space-y-3 pt-2">
+                  <div className="flex items-start gap-2.5">
+                    <div className="w-8 h-8 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                      <CalendarDays className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <p className="text-xs font-bold">
+                        {isTr ? 'Kişisel Programım' : 'Personal Schedule'}
+                      </p>
+                      <p className="text-[11px] text-white/80 leading-snug">
+                        {isTr
+                          ? 'Oturumları yıldızlayıp tüm cihazlarınızda senkronize edin.'
+                          : 'Bookmark sessions and sync them across devices.'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-start gap-2.5">
+                    <div className="w-8 h-8 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                      <QrCode className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <p className="text-xs font-bold">
+                        {isTr ? 'Dijital QR Yaka Kartı' : 'Digital QR Badge'}
+                      </p>
+                      <p className="text-[11px] text-white/80 leading-snug">
+                        {isTr
+                          ? 'Rami Kütüphanesi girişlerinde hızlı check-in yapın.'
+                          : 'Fast check-in and kit pickup at Rami Library.'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-start gap-2.5">
+                    <div className="w-8 h-8 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                      <BellRing className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <p className="text-xs font-bold">
+                        {isTr ? 'Canlı Bildirimler' : 'Live Conference Alerts'}
+                      </p>
+                      <p className="text-[11px] text-white/80 leading-snug">
+                        {isTr
+                          ? 'Önemli duyurular ve salon güncellemeleri anında gelsin.'
+                          : 'Instant announcements and schedule updates.'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="pt-4 mt-4 border-t border-white/20 text-[11px] text-white/85 leading-relaxed">
+                {isTr
+                  ? 'Gmail zorunlu değildir. Kurumsal (.gov.tr, .edu.tr), kişisel e-posta veya misafir girişi ile hemen başlayabilirsiniz.'
+                  : 'No Gmail required. Sign in with any work/personal email or continue as a guest right away.'}
+              </div>
+            </div>
+
+            {/* Right Form Panel */}
+            <div className="md:col-span-7 p-5 md:p-6 space-y-4 overflow-y-auto max-h-[92vh]">
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <div className="w-10 h-10 rounded-2xl bg-koha-50 text-koha-700 flex items-center justify-center shrink-0">
@@ -3986,6 +4293,7 @@ export default function App() {
                 </button>
               </form>
             )}
+            </div>
           </div>
         </div>
       )}
@@ -4087,7 +4395,7 @@ export default function App() {
       )}
 
       {/* Toasts */}
-      <div className="fixed top-16 left-1/2 -translate-x-1/2 z-[60] w-[90%] max-w-sm pointer-events-none space-y-2">
+      <div className="fixed top-16 md:top-20 left-1/2 -translate-x-1/2 md:left-auto md:right-6 md:translate-x-0 z-[60] w-[90%] max-w-sm pointer-events-none space-y-2">
         {toasts.map((toast) => {
           const bg =
             toast.tone === 'success'
