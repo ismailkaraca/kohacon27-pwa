@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
+import webpush from 'web-push';
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
@@ -519,7 +520,31 @@ app.post('/api/badge/ensure', async (req, res) => {
   }
 });
 
-async function verifyAdminRequest(req, res) {
+let cachedVapidKeys = null;
+async function ensureVapidKeys() {
+  if (cachedVapidKeys) return cachedVapidKeys;
+  const ref = db.collection('_server_config').doc('vapid');
+  const snap = await ref.get();
+  let keys;
+  if (snap.exists && snap.data()?.publicKey && snap.data()?.privateKey) {
+    keys = {
+      publicKey: String(snap.data().publicKey),
+      privateKey: String(snap.data().privateKey),
+    };
+  } else {
+    keys = webpush.generateVAPIDKeys();
+    await ref.set({
+      publicKey: keys.publicKey,
+      privateKey: keys.privateKey,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+  }
+  webpush.setVapidDetails('mailto:ismail.krc@gmail.com', keys.publicKey, keys.privateKey);
+  cachedVapidKeys = keys;
+  return keys;
+}
+
+async function verifyUserRequest(req, res) {
   const authHeader = req.headers.authorization || '';
   if (!authHeader.startsWith('Bearer ')) {
     res.status(401).json({ error: 'Missing Authorization token.' });
@@ -531,25 +556,182 @@ async function verifyAdminRequest(req, res) {
     return null;
   }
   try {
-    const decoded = await adminAuth.verifyIdToken(idToken, true);
-    if (decoded.email !== 'ismail.krc@gmail.com' || decoded.email_verified !== true) {
-      res.status(403).json({ error: 'Admin privileges required.' });
-      return null;
-    }
-    return decoded;
+    return await adminAuth.verifyIdToken(idToken, true);
   } catch (err) {
-    console.error('Admin auth verification error:', err);
+    console.error('User auth verification error:', err);
     res.status(401).json({ error: 'Invalid or revoked ID token.' });
     return null;
   }
 }
+
+async function verifyAdminRequest(req, res) {
+  const decoded = await verifyUserRequest(req, res);
+  if (!decoded) return null;
+  if (decoded.email !== 'ismail.krc@gmail.com' || decoded.email_verified !== true) {
+    res.status(403).json({ error: 'Admin privileges required.' });
+    return null;
+  }
+  return decoded;
+}
+
+function hashEndpoint(endpoint) {
+  return crypto.createHash('sha256').update(endpoint).digest('hex');
+}
+
+app.get('/api/push/vapid-public-key', async (_req, res) => {
+  try {
+    const keys = await ensureVapidKeys();
+    res.set('Cache-Control', 'no-store');
+    return res.json({ publicKey: keys.publicKey });
+  } catch (err) {
+    console.error('VAPID public key error:', err);
+    return res.status(503).json({ error: 'Unable to initialize push keys.' });
+  }
+});
+
+app.post('/api/push/subscribe', async (req, res) => {
+  const user = await verifyUserRequest(req, res);
+  if (!user) return;
+
+  const sub = req.body?.subscription;
+  const endpoint = typeof sub?.endpoint === 'string' ? sub.endpoint.trim() : '';
+  const p256dh = typeof sub?.keys?.p256dh === 'string' ? sub.keys.p256dh.trim() : '';
+  const authKey = typeof sub?.keys?.auth === 'string' ? sub.keys.auth.trim() : '';
+
+  if (!endpoint.startsWith('https://') || endpoint.length > 2048 || !p256dh || !authKey) {
+    return res.status(400).json({ error: 'Invalid push subscription payload.' });
+  }
+
+  try {
+    const subId = hashEndpoint(endpoint);
+    await db.collection('_push_subscriptions').doc(subId).set({
+      uid: user.uid,
+      lang: req.body?.lang === 'en' ? 'en' : 'tr',
+      subscription: {
+        endpoint,
+        expirationTime: sub.expirationTime ?? null,
+        keys: { p256dh, auth: authKey },
+      },
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error('Push subscribe error:', err);
+    return res.status(503).json({ error: 'Unable to save subscription right now.' });
+  }
+});
+
+app.post('/api/push/unsubscribe', async (req, res) => {
+  const user = await verifyUserRequest(req, res);
+  if (!user) return;
+
+  const endpoint = typeof req.body?.endpoint === 'string' ? req.body.endpoint.trim() : '';
+  if (!endpoint.startsWith('https://')) {
+    return res.status(400).json({ error: 'Invalid endpoint.' });
+  }
+
+  try {
+    const subId = hashEndpoint(endpoint);
+    const ref = db.collection('_push_subscriptions').doc(subId);
+    const snap = await ref.get();
+    const isAdminUser = user.email === 'ismail.krc@gmail.com' && user.email_verified === true;
+    if (snap.exists && (snap.data()?.uid === user.uid || isAdminUser)) {
+      await ref.delete();
+    }
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error('Push unsubscribe error:', err);
+    return res.status(503).json({ error: 'Unable to remove subscription right now.' });
+  }
+});
+
+app.post('/api/admin/send-notification', async (req, res) => {
+  const admin = await verifyAdminRequest(req, res);
+  if (!admin) return;
+
+  const titleTr = String(req.body?.titleTr || '').trim().slice(0, 200);
+  const bodyTr = String(req.body?.bodyTr || '').trim().slice(0, 2000);
+  if (!titleTr || !bodyTr) {
+    return res.status(400).json({ error: 'Title and message are required.' });
+  }
+  const titleEn = (String(req.body?.titleEn || '').trim() || titleTr).slice(0, 200);
+  const bodyEn = (String(req.body?.bodyEn || '').trim() || bodyTr).slice(0, 2000);
+  const timeLabel = String(req.body?.timeLabel || new Date().toTimeString().slice(0, 5))
+    .trim()
+    .slice(0, 30);
+
+  try {
+    const annRef = await db.collection('announcements').add({
+      authorId: admin.uid,
+      titleTr,
+      titleEn,
+      bodyTr,
+      bodyEn,
+      timeLabel,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+    bootstrapCache = null;
+    bootstrapCachedAt = 0;
+
+    let sentCount = 0;
+    let totalSubscribers = 0;
+    try {
+      await ensureVapidKeys();
+      const subSnap = await db.collection('_push_subscriptions').get();
+      totalSubscribers = subSnap.size;
+      const results = await Promise.allSettled(
+        subSnap.docs.map(async (docSnap) => {
+          const data = docSnap.data();
+          if (!data?.subscription?.endpoint) return false;
+          const payload = JSON.stringify({
+            title: data.lang === 'en' ? titleEn : titleTr,
+            body: data.lang === 'en' ? bodyEn : bodyTr,
+            tag: annRef.id,
+            url: '/',
+          });
+          try {
+            await webpush.sendNotification(data.subscription, payload);
+            return true;
+          } catch (pushErr) {
+            const statusCode =
+              pushErr && typeof pushErr === 'object' && 'statusCode' in pushErr
+                ? Number(pushErr.statusCode)
+                : 0;
+            if (statusCode === 404 || statusCode === 410) {
+              await docSnap.ref.delete().catch(() => {});
+            } else {
+              console.warn('Web push send failed:', statusCode || pushErr);
+            }
+            return false;
+          }
+        })
+      );
+      sentCount = results.filter((r) => r.status === 'fulfilled' && r.value === true).length;
+    } catch (pushSetupErr) {
+      console.error('Web push broadcast warning:', pushSetupErr);
+    }
+
+    return res.status(201).json({
+      ok: true,
+      id: annRef.id,
+      sentCount,
+      totalSubscribers,
+    });
+  } catch (err) {
+    console.error('Send notification error:', err);
+    return res.status(503).json({ error: 'Unable to publish notification right now.' });
+  }
+});
 
 app.get('/api/admin/overview', async (req, res) => {
   const admin = await verifyAdminRequest(req, res);
   if (!admin) return;
 
   try {
-    const favSnap = await db.collection('favorites').get();
+    const [favSnap, pushSnap] = await Promise.all([
+      db.collection('favorites').get(),
+      db.collection('_push_subscriptions').get(),
+    ]);
     const favoritesBySession = {};
     favSnap.docs.forEach((docSnap) => {
       const sid = String(docSnap.data().sessionId || '');
@@ -559,6 +741,7 @@ app.get('/api/admin/overview', async (req, res) => {
     return res.json({
       totalFavorites: favSnap.size,
       favoritesBySession,
+      pushSubscribersCount: pushSnap.size,
     });
   } catch (err) {
     console.error('Admin overview error:', err);
@@ -625,12 +808,28 @@ app.get('/api/public/bootstrap', async (_req, res) => {
 });
 
 const distDir = path.join(__dirname, 'dist');
-app.use(express.static(distDir, { maxAge: '1h' }));
+
+app.get('/sw.js', (_req, res) => {
+  res.set({
+    'Cache-Control': 'no-cache, no-store, must-revalidate',
+    'Service-Worker-Allowed': '/',
+    'Content-Type': 'application/javascript; charset=utf-8',
+  });
+  return res.sendFile(path.join(distDir, 'sw.js'));
+});
+
+app.get('/index.html', (_req, res) => {
+  res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+  return res.sendFile(path.join(distDir, 'index.html'));
+});
+
+app.use(express.static(distDir, { index: false, maxAge: '7d' }));
 
 app.get('*', (req, res) => {
   if (req.path.startsWith('/api/')) {
     return res.status(404).json({ error: 'Not found' });
   }
+  res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
   return res.sendFile(path.join(distDir, 'index.html'));
 });
 

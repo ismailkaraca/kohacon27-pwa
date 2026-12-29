@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   addDoc,
@@ -61,6 +61,7 @@ type AdminSection =
 interface AdminOverviewData {
   totalFavorites: number;
   favoritesBySession: Record<string, number>;
+  pushSubscribersCount?: number;
 }
 
 interface AdminDashboardProps {
@@ -161,8 +162,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [overview, setOverview] = useState<AdminOverviewData>({
     totalFavorites: 0,
     favoritesBySession: {},
+    pushSubscribersCount: 0,
   });
   const [overviewLoading, setOverviewLoading] = useState(false);
+  const sessionFormRef = useRef<HTMLFormElement | null>(null);
 
   // Session editor state
   const [sessionFilterDay, setSessionFilterDay] = useState<number>(0);
@@ -332,10 +335,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // ---------------------------
   // Session Handlers
   // ---------------------------
+  const scrollSessionForm = () => {
+    window.setTimeout(() => {
+      sessionFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
+
   const openNewSessionForm = () => {
     setEditingSessionId(null);
     setSesId('');
-    setSesDay(1);
+    setSesDay(sessionFilterDay > 0 ? sessionFilterDay : 1);
     setSesTime('10:00 – 11:00');
     setSesHall('F1 Main Auditorium');
     setSesLive(false);
@@ -345,6 +354,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setSesDescTr('');
     setSesDescEn('');
     setShowSessionForm(true);
+    scrollSessionForm();
   };
 
   const openEditSessionForm = (s: SessionItem) => {
@@ -360,11 +370,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setSesDescTr(s.descTr);
     setSesDescEn(s.descEn);
     setShowSessionForm(true);
+    scrollSessionForm();
   };
 
   const handleSaveSession = async (e: React.FormEvent) => {
     e.preventDefault();
-    const id = editingSessionId || slugifyId(sesId || sesTitleEn || sesTitleTr, 'ses');
+    const cleanTitleTr = sesTitleTr.trim().slice(0, 240);
+    const cleanTitleEn = (sesTitleEn.trim() || cleanTitleTr).slice(0, 240);
+    const cleanDescTr = sesDescTr.trim().slice(0, 2000);
+    const cleanDescEn = (sesDescEn.trim() || cleanDescTr).slice(0, 2000);
+    const id = editingSessionId || slugifyId(sesId || cleanTitleEn || cleanTitleTr, 'ses');
     if (!/^[a-zA-Z0-9_-]{1,60}$/.test(id)) {
       onNotify(
         isTr ? 'Oturum kodu sadece harf, rakam, tire ve alt çizgi içerebilir.' : 'Invalid session ID format.',
@@ -379,10 +394,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       hall: sesHall.trim().slice(0, 80),
       isLive: sesLive,
       speakerIds: Array.from(new Set(sesSpeakerIds)).slice(0, 10),
-      titleTr: sesTitleTr.trim().slice(0, 240),
-      titleEn: sesTitleEn.trim().slice(0, 240),
-      descTr: sesDescTr.trim().slice(0, 2000),
-      descEn: sesDescEn.trim().slice(0, 2000),
+      titleTr: cleanTitleTr,
+      titleEn: cleanTitleEn,
+      descTr: cleanDescTr,
+      descEn: cleanDescEn,
     };
     try {
       if (editingSessionId) {
@@ -717,23 +732,39 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           bodyEn,
           timeLabel,
         });
+        await invalidatePublicCache();
         onNotify(isTr ? 'Duyuru güncellendi.' : 'Announcement updated.', 'success');
       } else {
-        await addDoc(collection(db, 'announcements'), {
-          authorId: adminUser.uid,
-          titleTr,
-          titleEn,
-          bodyTr,
-          bodyEn,
-          timeLabel,
-          createdAt: serverTimestamp(),
+        const token = await getToken();
+        const res = await fetch('/api/admin/send-notification', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ titleTr, titleEn, bodyTr, bodyEn, timeLabel }),
         });
-        onNotify(isTr ? 'Yeni duyuru yayınlandı.' : 'Announcement published.', 'success');
+        if (!res.ok) {
+          throw new Error(`send_notification_failed_${res.status}`);
+        }
+        const data = (await res.json()) as { sentCount?: number; totalSubscribers?: number };
+        onNotify(
+          isTr
+            ? `Bildirim yayınlandı! (${data.sentCount ?? 0}/${data.totalSubscribers ?? 0} kayıtlı cihaza iletildi)`
+            : `Notification sent! (${data.sentCount ?? 0}/${data.totalSubscribers ?? 0} subscribed devices)`,
+          'success'
+        );
       }
       resetAnnForm();
-      await invalidatePublicCache();
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'announcements');
+      if (editingAnnId) {
+        handleFirestoreError(err, OperationType.UPDATE, `announcements/${editingAnnId}`);
+      } else {
+        onNotify(
+          isTr ? 'Bildirim gönderilirken bir hata oluştu.' : 'Failed to send notification.',
+          'warning'
+        );
+      }
     }
   };
 
@@ -995,7 +1026,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     : 'Questions awaiting review'
                   : isTr
                   ? 'Tüm sorular incelendi'
-                  : 'All questions reviewed'}
+                  : 'All questions reviewed'}{' '}
+                • 🔔 {overview.pushSubscribersCount ?? 0} {isTr ? 'abone' : 'subs'}
               </p>
             </div>
           </div>
@@ -1160,8 +1192,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
           {showSessionForm && (
             <form
+              ref={sessionFormRef}
               onSubmit={(e) => void handleSaveSession(e)}
-              className="bg-white rounded-2xl border border-koha-200 p-5 shadow-sm space-y-3"
+              className="bg-white rounded-2xl border border-koha-200 p-5 shadow-sm space-y-3 scroll-mt-20"
             >
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-extrabold text-slate-900">
@@ -1234,11 +1267,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 />
                 <input
                   type="text"
-                  required
                   maxLength={240}
                   value={sesTitleEn}
                   onChange={(e) => setSesTitleEn(e.target.value)}
-                  placeholder="Title (EN)"
+                  placeholder="Title (EN — boşsa TR kullanılır)"
                   className="px-3 py-2 rounded-xl border border-stone-200 text-xs"
                 />
                 <textarea
@@ -1995,15 +2027,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             className="bg-white rounded-2xl border border-koha-200 p-5 shadow-sm space-y-3"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-extrabold text-slate-900">
-                {editingAnnId
-                  ? isTr
-                    ? 'Duyuru Düzenle'
-                    : 'Edit Announcement'
-                  : isTr
-                  ? 'Yeni Duyuru Yayınla (TR / EN)'
-                  : 'Publish New Announcement (TR / EN)'}
-              </h3>
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">
+                  {editingAnnId
+                    ? isTr
+                      ? 'Duyuru Düzenle'
+                      : 'Edit Announcement'
+                    : isTr
+                    ? 'Yeni Bildirim & Duyuru Yayınla (TR / EN)'
+                    : 'Broadcast New Alert & Announcement (TR / EN)'}
+                </h3>
+                {!editingAnnId && (
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    🔔 {overview.pushSubscribersCount ?? 0}{' '}
+                    {isTr
+                      ? 'kayıtlı cihaza anlık bildirim ve tüm açık ekranlara canlı uyarı gönderilir.'
+                      : 'subscribed devices will receive a push alert and live in-app banner.'}
+                  </p>
+                )}
+              </div>
               {editingAnnId && (
                 <button
                   type="button"

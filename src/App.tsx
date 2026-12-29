@@ -19,6 +19,7 @@ import QRCode from 'qrcode';
 import {
   ArrowRight,
   Bell,
+  BellOff,
   BellRing,
   CalendarDays,
   CalendarX,
@@ -28,6 +29,7 @@ import {
   Clock,
   Compass,
   Download,
+  Edit3,
   ExternalLink,
   Globe,
   Lock,
@@ -36,7 +38,9 @@ import {
   Map as MapIcon,
   MapPin,
   MessageSquarePlus,
+  Plus,
   QrCode,
+  Radio,
   Search,
   Send,
   ShieldAlert,
@@ -100,6 +104,35 @@ function nowTimeLabel(): string {
   return new Date().toTimeString().slice(0, 5);
 }
 
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const buffer = new ArrayBuffer(rawData.length);
+  const outputArray = new Uint8Array(buffer);
+  for (let i = 0; i < rawData.length; i++) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+function slugifySessionId(input: string): string {
+  const cleaned = input
+    .toLowerCase()
+    .replace(/ı/g, 'i')
+    .replace(/ğ/g, 'g')
+    .replace(/ü/g, 'u')
+    .replace(/ş/g, 's')
+    .replace(/ö/g, 'o')
+    .replace(/ç/g, 'c')
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  return cleaned || `ses-${Date.now().toString(36)}`;
+}
+
+const HALL_CHOICES = HALLS.filter((h) => h.id !== 'ALL');
+
 export default function App() {
   const [lang, setLang] = useState<Lang>(() => {
     const saved = localStorage.getItem('kc27_lang');
@@ -161,6 +194,33 @@ export default function App() {
   const [ownQuestionsMap, setOwnQuestionsMap] = useState<Record<string, QaQuestion>>({});
 
   const qrCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const knownAnnIdsRef = useRef<Set<string>>(new Set());
+  const annInitializedRef = useRef<boolean>(false);
+
+  const [pushSubscribed, setPushSubscribed] = useState<boolean>(false);
+  const [pushBusy, setPushBusy] = useState<boolean>(false);
+  const [liveAlertBanner, setLiveAlertBanner] = useState<AnnouncementItem | null>(null);
+
+  const [sendNotifModalOpen, setSendNotifModalOpen] = useState<boolean>(false);
+  const [sendNotifTitleTr, setSendNotifTitleTr] = useState<string>('');
+  const [sendNotifTitleEn, setSendNotifTitleEn] = useState<string>('');
+  const [sendNotifBodyTr, setSendNotifBodyTr] = useState<string>('');
+  const [sendNotifBodyEn, setSendNotifBodyEn] = useState<string>('');
+  const [sendNotifBusy, setSendNotifBusy] = useState<boolean>(false);
+
+  const [sessionModalOpen, setSessionModalOpen] = useState<boolean>(false);
+  const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
+  const [sesId, setSesId] = useState<string>('');
+  const [sesDay, setSesDay] = useState<number>(1);
+  const [sesTime, setSesTime] = useState<string>('10:00 – 11:00');
+  const [sesHall, setSesHall] = useState<string>('F1 Main Auditorium');
+  const [sesLive, setSesLive] = useState<boolean>(false);
+  const [sesSpeakerIds, setSesSpeakerIds] = useState<string[]>([]);
+  const [sesTitleTr, setSesTitleTr] = useState<string>('');
+  const [sesTitleEn, setSesTitleEn] = useState<string>('');
+  const [sesDescTr, setSesDescTr] = useState<string>('');
+  const [sesDescEn, setSesDescEn] = useState<string>('');
+  const [sesBusy, setSesBusy] = useState<boolean>(false);
 
   const isAdmin = Boolean(
     authUser && authUser.email === ADMIN_EMAIL && authUser.emailVerified
@@ -204,7 +264,12 @@ export default function App() {
         setSessions(data.sessions || []);
         setSpeakers(data.speakers || []);
         setVenues(data.venues || []);
-        setAnnouncements(data.announcements || []);
+        const anns = data.announcements || [];
+        setAnnouncements(anns);
+        if (!annInitializedRef.current) {
+          anns.forEach((a) => knownAnnIdsRef.current.add(a.id));
+          annInitializedRef.current = true;
+        }
         if (!auth.currentUser) {
           setQuestions(data.questions || []);
         }
@@ -315,6 +380,33 @@ export default function App() {
             const list = snap.docs
               .map((d) => ({ id: d.id, ...(d.data() as Omit<AnnouncementItem, 'id'>) }))
               .sort((a, b) => tsToMillis(b.createdAt) - tsToMillis(a.createdAt));
+
+            if (!annInitializedRef.current) {
+              list.forEach((a) => knownAnnIdsRef.current.add(a.id));
+              annInitializedRef.current = true;
+            } else {
+              const newlyAdded = list.filter((a) => !knownAnnIdsRef.current.has(a.id));
+              list.forEach((a) => knownAnnIdsRef.current.add(a.id));
+              if (newlyAdded.length > 0) {
+                const newest = newlyAdded[0];
+                setLiveAlertBanner(newest);
+                if ('Notification' in window && Notification.permission === 'granted' && 'serviceWorker' in navigator) {
+                  void navigator.serviceWorker.ready
+                    .then((reg) =>
+                      reg.showNotification(
+                        localStorage.getItem('kc27_lang') === 'en' ? newest.titleEn : newest.titleTr,
+                        {
+                          body: localStorage.getItem('kc27_lang') === 'en' ? newest.bodyEn : newest.bodyTr,
+                          icon: '/icons/icon-192.png',
+                          badge: '/icons/icon-192.png',
+                          tag: newest.id,
+                        }
+                      )
+                    )
+                    .catch(() => {});
+                }
+              }
+            }
             setAnnouncements(list);
           },
           (err) => handleFirestoreError(err, OperationType.LIST, 'announcements')
@@ -759,6 +851,142 @@ export default function App() {
     setAnnModalOpen(true);
   };
 
+  useEffect(() => {
+    let active = true;
+    if (!authUser || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+      setPushSubscribed(false);
+      return;
+    }
+    navigator.serviceWorker.ready
+      .then((reg) => reg.pushManager.getSubscription())
+      .then((sub) => {
+        if (active) setPushSubscribed(Boolean(sub));
+      })
+      .catch(() => {
+        if (active) setPushSubscribed(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [authUser]);
+
+  const handleTogglePushSubscription = async () => {
+    const user = await ensureSignedIn();
+    if (!user) return;
+    if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+      pushToast(t(lang, 'pushUnsupportedToast'), 'warning');
+      return;
+    }
+    setPushBusy(true);
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const existing = await reg.pushManager.getSubscription();
+      const idToken = await user.getIdToken();
+
+      if (existing) {
+        const endpoint = existing.endpoint;
+        await existing.unsubscribe().catch(() => {});
+        await fetch('/api/push/unsubscribe', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({ endpoint }),
+        }).catch(() => {});
+        setPushSubscribed(false);
+        pushToast(t(lang, 'pushDisabledToast'), 'info');
+        return;
+      }
+
+      if (Notification.permission === 'denied') {
+        pushToast(t(lang, 'pushDeniedToast'), 'warning');
+        return;
+      }
+      const perm =
+        Notification.permission === 'granted'
+          ? 'granted'
+          : await Notification.requestPermission();
+      if (perm !== 'granted') {
+        pushToast(t(lang, 'pushDeniedToast'), 'warning');
+        return;
+      }
+
+      const keyRes = await fetch('/api/push/vapid-public-key');
+      if (!keyRes.ok) throw new Error('vapid_key_failed');
+      const { publicKey } = (await keyRes.json()) as { publicKey: string };
+
+      const sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(publicKey),
+      });
+
+      const subRes = await fetch('/api/push/subscribe', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          subscription: sub.toJSON(),
+          lang,
+        }),
+      });
+      if (!subRes.ok) throw new Error('subscribe_failed');
+
+      setPushSubscribed(true);
+      pushToast(t(lang, 'pushEnabledToast'), 'success');
+    } catch (err) {
+      console.error('Push toggle error:', err);
+      pushToast(
+        lang === 'tr'
+          ? 'Bildirim aboneliği başlatılamadı.'
+          : 'Could not enable push alerts.',
+        'warning'
+      );
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const sendAdminNotification = async (payload: {
+    titleTr: string;
+    titleEn?: string;
+    bodyTr: string;
+    bodyEn?: string;
+  }) => {
+    if (!isAdmin || !auth.currentUser) return false;
+    const token = await auth.currentUser.getIdToken();
+    const res = await fetch('/api/admin/send-notification', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        titleTr: payload.titleTr.trim().slice(0, 200),
+        titleEn: (payload.titleEn || payload.titleTr).trim().slice(0, 200),
+        bodyTr: payload.bodyTr.trim().slice(0, 2000),
+        bodyEn: (payload.bodyEn || payload.bodyTr).trim().slice(0, 2000),
+        timeLabel: nowTimeLabel(),
+      }),
+    });
+    if (!res.ok) {
+      throw new Error(`send_notification_failed_${res.status}`);
+    }
+    const result = (await res.json()) as {
+      sentCount?: number;
+      totalSubscribers?: number;
+    };
+    pushToast(
+      lang === 'tr'
+        ? `Bildirim yayınlandı! (${result.sentCount ?? 0}/${result.totalSubscribers ?? 0} kayıtlı cihaza iletildi)`
+        : `Alert sent! (${result.sentCount ?? 0}/${result.totalSubscribers ?? 0} subscribed devices)`,
+      'success'
+    );
+    return true;
+  };
+
   const handlePostAnnouncement = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isAdmin || !auth.currentUser) return;
@@ -766,24 +994,163 @@ export default function App() {
     const body = newAnnBody.trim().slice(0, 2000);
     if (!title || !body) return;
     try {
-      await addDoc(collection(db, 'announcements'), {
-        authorId: auth.currentUser.uid,
-        titleTr: title,
-        titleEn: title,
-        bodyTr: body,
-        bodyEn: body,
-        timeLabel: nowTimeLabel(),
-        createdAt: serverTimestamp(),
-      });
+      await sendAdminNotification({ titleTr: title, bodyTr: body });
       setNewAnnTitle('');
       setNewAnnBody('');
       setAdminAnnOpen(false);
+    } catch {
       pushToast(
-        lang === 'tr' ? 'Yeni duyuru yayınlandı.' : 'Announcement published.',
-        'success'
+        lang === 'tr' ? 'Bildirim gönderilemedi.' : 'Failed to send notification.',
+        'warning'
       );
+    }
+  };
+
+  const handleSendNotifModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAdmin || !auth.currentUser) return;
+    const titleTr = sendNotifTitleTr.trim();
+    const bodyTr = sendNotifBodyTr.trim();
+    if (!titleTr || !bodyTr) return;
+    setSendNotifBusy(true);
+    try {
+      await sendAdminNotification({
+        titleTr,
+        titleEn: sendNotifTitleEn.trim() || titleTr,
+        bodyTr,
+        bodyEn: sendNotifBodyEn.trim() || bodyTr,
+      });
+      setSendNotifTitleTr('');
+      setSendNotifTitleEn('');
+      setSendNotifBodyTr('');
+      setSendNotifBodyEn('');
+      setSendNotifModalOpen(false);
+    } catch {
+      pushToast(
+        lang === 'tr' ? 'Bildirim gönderilemedi.' : 'Failed to send notification.',
+        'warning'
+      );
+    } finally {
+      setSendNotifBusy(false);
+    }
+  };
+
+  const invalidatePublicCache = async () => {
+    if (!auth.currentUser) return;
+    try {
+      const token = await auth.currentUser.getIdToken();
+      await fetch('/api/admin/invalidate-cache', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+    } catch {
+      // Cache expires automatically
+    }
+  };
+
+  const openNewSessionModal = () => {
+    setEditingSessionId(null);
+    setSesId('');
+    setSesDay(scheduleDay);
+    setSesTime('10:00 – 11:00');
+    setSesHall(scheduleHall === 'ALL' ? 'F1 Main Auditorium' : scheduleHall);
+    setSesLive(false);
+    setSesSpeakerIds([]);
+    setSesTitleTr('');
+    setSesTitleEn('');
+    setSesDescTr('');
+    setSesDescEn('');
+    setSessionModalOpen(true);
+  };
+
+  const openEditSessionModal = (s: SessionItem) => {
+    setEditingSessionId(s.id);
+    setSesId(s.id);
+    setSesDay(s.day);
+    setSesTime(s.time);
+    setSesHall(s.hall);
+    setSesLive(s.isLive);
+    setSesSpeakerIds(s.speakerIds || []);
+    setSesTitleTr(s.titleTr);
+    setSesTitleEn(s.titleEn);
+    setSesDescTr(s.descTr);
+    setSesDescEn(s.descEn);
+    setSessionModalOpen(true);
+  };
+
+  const handleSaveSessionModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAdmin) return;
+    const cleanTitleTr = sesTitleTr.trim().slice(0, 240);
+    if (!cleanTitleTr) return;
+    const cleanTitleEn = (sesTitleEn.trim() || cleanTitleTr).slice(0, 240);
+    const cleanDescTr = sesDescTr.trim().slice(0, 2000);
+    const cleanDescEn = (sesDescEn.trim() || cleanDescTr).slice(0, 2000);
+    const id = editingSessionId || slugifySessionId(sesId || cleanTitleEn || cleanTitleTr);
+    if (!/^[a-zA-Z0-9_-]{1,60}$/.test(id)) {
+      pushToast(
+        lang === 'tr' ? 'Geçersiz oturum kodu.' : 'Invalid session ID.',
+        'warning'
+      );
+      return;
+    }
+    const payload = {
+      id,
+      day: Number(sesDay),
+      time: sesTime.trim().slice(0, 40),
+      hall: sesHall.trim().slice(0, 80),
+      isLive: sesLive,
+      speakerIds: Array.from(new Set(sesSpeakerIds)).slice(0, 10),
+      titleTr: cleanTitleTr,
+      titleEn: cleanTitleEn,
+      descTr: cleanDescTr,
+      descEn: cleanDescEn,
+    };
+    setSesBusy(true);
+    try {
+      if (editingSessionId) {
+        await updateDoc(doc(db, 'sessions', id), payload);
+        pushToast(
+          lang === 'tr' ? 'Oturum güncellendi.' : 'Session updated.',
+          'success'
+        );
+      } else {
+        await setDoc(doc(db, 'sessions', id), payload);
+        pushToast(
+          lang === 'tr' ? 'Yeni oturum eklendi.' : 'New session added.',
+          'success'
+        );
+      }
+      setSessionModalOpen(false);
+      await invalidatePublicCache();
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, 'announcements');
+      handleFirestoreError(err, OperationType.WRITE, `sessions/${id}`);
+    } finally {
+      setSesBusy(false);
+    }
+  };
+
+  const handleDeleteSessionDirect = async (s: SessionItem) => {
+    if (!isAdmin) return;
+    if (
+      !window.confirm(
+        lang === 'tr'
+          ? `"${s.titleTr}" oturumunu silmek istediğinize emin misiniz?`
+          : `Delete session "${s.titleEn}"?`
+      )
+    ) {
+      return;
+    }
+    try {
+      const linkedVenues = venues.filter((v) => v.nextSessionId === s.id);
+      for (const v of linkedVenues) {
+        await updateDoc(doc(db, 'venues', v.id), { nextSessionId: '' });
+      }
+      await deleteDoc(doc(db, 'sessions', s.id));
+      await invalidatePublicCache();
+      pushToast(lang === 'tr' ? 'Oturum silindi.' : 'Session deleted.', 'info');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `sessions/${s.id}`);
     }
   };
 
@@ -797,23 +1164,39 @@ export default function App() {
       );
       return;
     }
+    const showLocal = (body: string) => {
+      if ('serviceWorker' in navigator) {
+        void navigator.serviceWorker.ready
+          .then((reg) =>
+            reg.showNotification('KohaCon27 İstanbul', {
+              body,
+              icon: '/icons/icon-192.png',
+              badge: '/icons/icon-192.png',
+              tag: 'kohacon27-test',
+            })
+          )
+          .catch(() => {
+            new Notification('KohaCon27 İstanbul', { body });
+          });
+      } else {
+        new Notification('KohaCon27 İstanbul', { body });
+      }
+    };
     if (Notification.permission === 'granted') {
-      new Notification('KohaCon27 İstanbul', {
-        body:
-          lang === 'tr'
-            ? 'F1 Büyük Salon açılış konuşması 10 dakika içinde başlıyor!'
-            : 'F1 Main Auditorium keynote starts in 10 minutes!',
-      });
+      showLocal(
+        lang === 'tr'
+          ? 'F1 Büyük Salon açılış konuşması 10 dakika içinde başlıyor!'
+          : 'F1 Main Auditorium keynote starts in 10 minutes!'
+      );
       pushToast(lang === 'tr' ? 'Test bildirimi gönderildi!' : 'Notification sent!', 'success');
     } else if (Notification.permission !== 'denied') {
       void Notification.requestPermission().then((p) => {
         if (p === 'granted') {
-          new Notification('KohaCon27 İstanbul', {
-            body:
-              lang === 'tr'
-                ? 'Rami Kütüphanesi etkinlik bildirimleri aktif.'
-                : 'Notifications enabled for Rami Library updates.',
-          });
+          showLocal(
+            lang === 'tr'
+              ? 'Rami Kütüphanesi etkinlik bildirimleri aktif.'
+              : 'Notifications enabled for Rami Library updates.'
+          );
           pushToast(
             lang === 'tr' ? 'Bildirim izni verildi!' : 'Notification permission granted!',
             'success'
@@ -961,8 +1344,8 @@ export default function App() {
               }`}
               aria-label={t(lang, 'adminBtn')}
             >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{t(lang, 'adminBtn')}</span>
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+              <span className="whitespace-nowrap">{t(lang, 'adminBtn')}</span>
               {pendingQaCount > 0 && activeTab !== 'admin' && (
                 <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-600 text-white text-[9px] font-extrabold flex items-center justify-center ring-2 ring-white">
                   {pendingQaCount > 9 ? '9+' : pendingQaCount}
@@ -1019,10 +1402,10 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => void ensureSignedIn()}
-                className="px-2.5 py-1.5 rounded-xl bg-koha-600 hover:bg-koha-700 text-white text-[11px] font-bold transition flex items-center gap-1"
+                className="px-2 py-1.5 rounded-xl bg-koha-600 hover:bg-koha-700 text-white text-[11px] font-bold transition flex items-center gap-1 whitespace-nowrap"
               >
-                <LogIn className="w-3.5 h-3.5" />
-                <span className="hidden xs:inline">{t(lang, 'signInBtn')}</span>
+                <LogIn className="w-3.5 h-3.5 shrink-0" />
+                <span>{t(lang, 'gmailSignInHeader')}</span>
               </button>
             )
           )}
@@ -1050,6 +1433,162 @@ export default function App() {
             <ExternalLink className="w-3.5 h-3.5" />
             {t(lang, 'openInBrowser')}
           </a>
+        </div>
+      )}
+
+      {/* Live Notification Banner */}
+      {liveAlertBanner && (
+        <div className="mx-4 mt-3 p-3.5 rounded-2xl bg-slate-900 text-white shadow-lg border border-slate-700 flex items-start gap-3">
+          <div className="w-8 h-8 rounded-xl bg-rose-500/20 text-rose-300 flex items-center justify-center shrink-0 mt-0.5">
+            <BellRing className="w-4 h-4" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-1.5 mb-0.5">
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-600 text-[9px] font-extrabold uppercase tracking-wider">
+                <Radio className="w-2.5 h-2.5" />
+                {t(lang, 'liveAlertLabel')}
+              </span>
+              <span className="text-[10px] text-slate-400 truncate">
+                {liveAlertBanner.timeLabel}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setLiveAlertBanner(null);
+                handleOpenAnnouncements();
+              }}
+              className="text-left w-full"
+            >
+              <p className="text-xs font-bold leading-snug">
+                {isTr ? liveAlertBanner.titleTr : liveAlertBanner.titleEn}
+              </p>
+              <p className="text-[11px] text-slate-300 mt-0.5 line-clamp-2 leading-relaxed">
+                {isTr ? liveAlertBanner.bodyTr : liveAlertBanner.bodyEn}
+              </p>
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => setLiveAlertBanner(null)}
+            className="p-1 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white shrink-0"
+            aria-label="Close"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Gmail Sign-In Card or Signed-In Profile & Alerts Bar */}
+      {!inAdminView && authReady && (
+        !authUser ? (
+          <div className="mx-4 mt-3 p-4 rounded-2xl bg-gradient-to-br from-koha-600 to-bosphorus-600 text-white shadow-sm space-y-3">
+            <div className="space-y-1">
+              <h2 className="text-sm font-extrabold leading-snug">
+                {t(lang, 'gmailCardTitle')}
+              </h2>
+              <p className="text-[11px] text-white/90 leading-relaxed">
+                {t(lang, 'gmailCardDesc')}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void ensureSignedIn()}
+              className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-stone-50 text-slate-900 font-bold text-xs shadow-sm transition flex items-center justify-center gap-2"
+            >
+              <LogIn className="w-4 h-4 text-koha-600 shrink-0" />
+              <span>{t(lang, 'gmailCardBtn')}</span>
+            </button>
+          </div>
+        ) : (
+          <div className="mx-4 mt-3 px-3.5 py-2.5 rounded-2xl bg-white border border-stone-200 shadow-sm flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              {authUser.photoURL ? (
+                <img
+                  src={authUser.photoURL}
+                  alt={authUser.displayName || authUser.email || ''}
+                  className="w-8 h-8 rounded-full object-cover border border-stone-200 shrink-0"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <div className="w-8 h-8 rounded-full bg-koha-600 text-white text-xs font-extrabold flex items-center justify-center shrink-0">
+                  {(authUser.displayName || authUser.email || 'K').slice(0, 1).toUpperCase()}
+                </div>
+              )}
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-slate-900 truncate leading-tight">
+                  {authUser.displayName || authUser.email}
+                </p>
+                {authUser.email && (
+                  <p className="text-[10px] text-slate-500 truncate leading-tight mt-0.5">
+                    {authUser.email}
+                  </p>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={pushBusy}
+              onClick={() => void handleTogglePushSubscription()}
+              className={`shrink-0 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition flex items-center gap-1.5 disabled:opacity-60 ${
+                pushSubscribed
+                  ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200'
+                  : 'bg-koha-50 hover:bg-koha-100 text-koha-700 border-koha-200'
+              }`}
+            >
+              {pushSubscribed ? (
+                <Bell className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <BellOff className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span className="whitespace-nowrap">
+                {pushBusy
+                  ? t(lang, 'pushWorking')
+                  : pushSubscribed
+                  ? t(lang, 'pushActiveBtn')
+                  : t(lang, 'enablePushBtn')}
+              </span>
+            </button>
+          </div>
+        )
+      )}
+
+      {/* Admin Quick Action Bar */}
+      {isAdmin && !inAdminView && (
+        <div className="mx-4 mt-2.5 p-3 rounded-2xl bg-amber-50 border border-amber-200 space-y-2">
+          <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-amber-900">
+            <ShieldCheck className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+            <span>{t(lang, 'adminQuickLabel')}</span>
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSendNotifModalOpen(true)}
+              className="py-2 px-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold transition flex items-center justify-center gap-1"
+            >
+              <Send className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{t(lang, 'sendNotifBtn')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={openNewSessionModal}
+              className="py-2 px-2 rounded-xl bg-koha-600 hover:bg-koha-700 text-white text-[11px] font-bold transition flex items-center justify-center gap-1"
+            >
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{t(lang, 'addSessionBtn')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('admin');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="py-2 px-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold transition flex items-center justify-center gap-1"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{t(lang, 'openAdminBtn')}</span>
+            </button>
+          </div>
         </div>
       )}
 
@@ -1132,6 +1671,17 @@ export default function App() {
                   ))}
                 </div>
 
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={openNewSessionModal}
+                    className="w-full py-2.5 px-3 rounded-xl bg-koha-600 hover:bg-koha-700 text-white text-xs font-bold shadow-sm transition flex items-center justify-center gap-1.5"
+                  >
+                    <Plus className="w-4 h-4" />
+                    {t(lang, 'addSessionBtn')}
+                  </button>
+                )}
+
                 <div className="space-y-3">
                   {filteredSessions.length === 0 ? (
                     <div className="bg-white rounded-2xl border border-stone-200 p-8 text-center space-y-2">
@@ -1170,13 +1720,32 @@ export default function App() {
                                 </span>
                               )}
                               {isAdmin && (
-                                <button
-                                  type="button"
-                                  onClick={() => void handleToggleLiveSession(s)}
-                                  className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[10px] font-bold text-slate-700"
-                                >
-                                  {s.isLive ? t(lang, 'stopLive') : t(lang, 'markLive')}
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleToggleLiveSession(s)}
+                                    className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[10px] font-bold text-slate-700"
+                                  >
+                                    {s.isLive ? t(lang, 'stopLive') : t(lang, 'markLive')}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditSessionModal(s)}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-[10px] font-bold text-amber-800"
+                                  >
+                                    <Edit3 className="w-3 h-3" />
+                                    {t(lang, 'editBtn')}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDeleteSessionDirect(s)}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[10px] font-bold text-rose-700"
+                                    aria-label={t(lang, 'deleteBtn')}
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                    {t(lang, 'deleteBtn')}
+                                  </button>
+                                </>
                               )}
                             </div>
                             <button
@@ -2428,6 +2997,319 @@ export default function App() {
             >
               {t(lang, 'understood')}
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Admin Quick Send Notification Modal */}
+      {isAdmin && sendNotifModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                  <Send className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-900">
+                    {t(lang, 'sendNotifModalTitle')}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                    {t(lang, 'sendNotifModalDesc')}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSendNotifModalOpen(false)}
+                className="p-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-600 shrink-0"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={(e) => void handleSendNotifModal(e)} className="space-y-3">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  {t(lang, 'notifTitleTr')} *
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={140}
+                  value={sendNotifTitleTr}
+                  onChange={(e) => setSendNotifTitleTr(e.target.value)}
+                  placeholder="Örn: Salon F2 oturumu 10 dk içinde başlıyor"
+                  className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs focus:outline-none focus:ring-2 focus:ring-rose-500/30 focus:border-rose-500"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  {t(lang, 'notifTitleEn')}
+                </label>
+                <input
+                  type="text"
+                  maxLength={140}
+                  value={sendNotifTitleEn}
+                  onChange={(e) => setSendNotifTitleEn(e.target.value)}
+                  placeholder="Optional English title"
+                  className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs focus:outline-none focus:ring-2 focus:ring-rose-500/30 focus:border-rose-500"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  {t(lang, 'notifBodyTr')} *
+                </label>
+                <textarea
+                  required
+                  rows={3}
+                  maxLength={600}
+                  value={sendNotifBodyTr}
+                  onChange={(e) => setSendNotifBodyTr(e.target.value)}
+                  placeholder="Katılımcılara gönderilecek duyuru metni..."
+                  className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs focus:outline-none focus:ring-2 focus:ring-rose-500/30 focus:border-rose-500 resize-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  {t(lang, 'notifBodyEn')}
+                </label>
+                <textarea
+                  rows={2}
+                  maxLength={600}
+                  value={sendNotifBodyEn}
+                  onChange={(e) => setSendNotifBodyEn(e.target.value)}
+                  placeholder="Optional English message"
+                  className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs focus:outline-none focus:ring-2 focus:ring-rose-500/30 focus:border-rose-500 resize-none"
+                />
+              </div>
+
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setSendNotifModalOpen(false)}
+                  className="flex-1 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-700 font-bold text-xs transition"
+                >
+                  {t(lang, 'cancelBtn')}
+                </button>
+                <button
+                  type="submit"
+                  disabled={sendNotifBusy}
+                  className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white font-bold text-xs transition flex items-center justify-center gap-1.5"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  {sendNotifBusy ? t(lang, 'pushWorking') : t(lang, 'sendNotifSubmit')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Admin Inline Session Add / Edit Modal */}
+      {isAdmin && sessionModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-2xl bg-koha-50 text-koha-700 flex items-center justify-center shrink-0">
+                  <CalendarDays className="w-5 h-5" />
+                </div>
+                <h3 className="text-sm font-extrabold text-slate-900">
+                  {editingSessionId ? t(lang, 'sessionModalEdit') : t(lang, 'sessionModalNew')}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSessionModalOpen(false)}
+                className="p-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-600 shrink-0"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={(e) => void handleSaveSessionModal(e)} className="space-y-3">
+              {!editingSessionId && (
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    {isTr ? 'Oturum Kodu (opsiyonel)' : 'Session Slug (optional)'}
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={60}
+                    value={sesId}
+                    onChange={(e) => setSesId(e.target.value)}
+                    placeholder="otomatik-olusturulur"
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-koha-500/30 focus:border-koha-500"
+                  />
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    {isTr ? 'Gün' : 'Day'}
+                  </label>
+                  <select
+                    value={sesDay}
+                    onChange={(e) => setSesDay(Number(e.target.value))}
+                    className="w-full px-2.5 py-2 rounded-xl border border-stone-200 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-koha-500/30 focus:border-koha-500"
+                  >
+                    {DAYS.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {isTr ? `${d.dateTr} (${d.labelTr})` : `${d.dateEn} (${d.labelEn})`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    {isTr ? 'Saat' : 'Time'} *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={40}
+                    value={sesTime}
+                    onChange={(e) => setSesTime(e.target.value)}
+                    placeholder="10:00 – 11:00"
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs focus:outline-none focus:ring-2 focus:ring-koha-500/30 focus:border-koha-500"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  {isTr ? 'Salon' : 'Hall'}
+                </label>
+                <select
+                  value={sesHall}
+                  onChange={(e) => setSesHall(e.target.value)}
+                  className="w-full px-2.5 py-2 rounded-xl border border-stone-200 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-koha-500/30 focus:border-koha-500"
+                >
+                  {HALL_CHOICES.map((h) => (
+                    <option key={h.id} value={h.id}>
+                      {isTr ? h.tr : h.en}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  {isTr ? 'Oturum Başlığı (TR)' : 'Session Title (TR)'} *
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={240}
+                  value={sesTitleTr}
+                  onChange={(e) => setSesTitleTr(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs focus:outline-none focus:ring-2 focus:ring-koha-500/30 focus:border-koha-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  {isTr ? 'Oturum Başlığı (EN — opsiyonel)' : 'Session Title (EN — optional)'}
+                </label>
+                <input
+                  type="text"
+                  maxLength={240}
+                  value={sesTitleEn}
+                  onChange={(e) => setSesTitleEn(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs focus:outline-none focus:ring-2 focus:ring-koha-500/30 focus:border-koha-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  {isTr ? 'Açıklama (TR)' : 'Description (TR)'}
+                </label>
+                <textarea
+                  rows={2}
+                  maxLength={2000}
+                  value={sesDescTr}
+                  onChange={(e) => setSesDescTr(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs focus:outline-none focus:ring-2 focus:ring-koha-500/30 focus:border-koha-500 resize-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  {isTr ? 'Açıklama (EN — opsiyonel)' : 'Description (EN — optional)'}
+                </label>
+                <textarea
+                  rows={2}
+                  maxLength={2000}
+                  value={sesDescEn}
+                  onChange={(e) => setSesDescEn(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs focus:outline-none focus:ring-2 focus:ring-koha-500/30 focus:border-koha-500 resize-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1.5">
+                  {isTr ? 'Konuşmacılar' : 'Speakers'} ({sesSpeakerIds.length})
+                </label>
+                <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-2 rounded-xl bg-stone-50 border border-stone-200">
+                  {speakers.map((sp) => {
+                    const selected = sesSpeakerIds.includes(sp.id);
+                    return (
+                      <button
+                        type="button"
+                        key={sp.id}
+                        onClick={() =>
+                          setSesSpeakerIds((prev) =>
+                            prev.includes(sp.id)
+                              ? prev.filter((id) => id !== sp.id)
+                              : prev.length < 10
+                              ? [...prev, sp.id]
+                              : prev
+                          )
+                        }
+                        className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition ${
+                          selected
+                            ? 'bg-koha-600 text-white border-koha-600'
+                            : 'bg-white text-slate-600 border-stone-200 hover:border-koha-400'
+                        }`}
+                      >
+                        {sp.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={sesLive}
+                  onChange={(e) => setSesLive(e.target.checked)}
+                  className="rounded border-stone-300 text-rose-600 focus:ring-rose-500"
+                />
+                <span>{isTr ? 'Bu oturumu CANLI olarak işaretle' : 'Mark this session as LIVE'}</span>
+              </label>
+
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setSessionModalOpen(false)}
+                  className="flex-1 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-700 font-bold text-xs transition"
+                >
+                  {t(lang, 'cancelBtn')}
+                </button>
+                <button
+                  type="submit"
+                  disabled={sesBusy}
+                  className="flex-1 py-2.5 rounded-xl bg-koha-600 hover:bg-koha-700 disabled:opacity-60 text-white font-bold text-xs transition"
+                >
+                  {sesBusy ? t(lang, 'pushWorking') : t(lang, 'saveBtn')}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

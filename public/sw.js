@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kohacon27-shell-v1';
+const CACHE_NAME = 'kohacon27-shell-v3';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -15,9 +15,9 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    ).then(() => self.clients.claim())
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
   );
 });
 
@@ -38,25 +38,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first for bootstrap API so schedule stays fresh online and works offline
-  if (url.pathname.startsWith('/api/public/bootstrap')) {
-    event.respondWith(
-      fetch(request)
-        .then((res) => {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
-          return res;
-        })
-        .catch(() => caches.match(request))
-    );
-    return;
-  }
-
-  // Cache-first with background refresh for same-origin static assets
-  if (url.origin === self.location.origin) {
-    event.respondWith(
-      caches.match(request).then((cached) => {
-        const networkFetch = fetch(request)
+  // Only cache public bootstrap; never cache admin or push API endpoints
+  if (url.pathname.startsWith('/api/')) {
+    if (url.pathname.startsWith('/api/public/bootstrap')) {
+      event.respondWith(
+        fetch(request)
           .then((res) => {
             if (res && res.status === 200) {
               const clone = res.clone();
@@ -64,9 +50,99 @@ self.addEventListener('fetch', (event) => {
             }
             return res;
           })
-          .catch(() => cached || caches.match('/index.html'));
-        return cached || networkFetch;
-      })
-    );
+          .catch(() => caches.match(request))
+      );
+    }
+    return;
   }
+
+  if (url.origin !== self.location.origin) return;
+
+  // Network-first for HTML navigations so deployments reflect immediately
+  if (
+    request.mode === 'navigate' ||
+    url.pathname === '/' ||
+    url.pathname === '/index.html'
+  ) {
+    event.respondWith(
+      fetch(request)
+        .then((res) => {
+          if (res && res.status === 200) {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', clone));
+          }
+          return res;
+        })
+        .catch(() => caches.match(request).then((c) => c || caches.match('/index.html')))
+    );
+    return;
+  }
+
+  // Stale-while-revalidate for static assets (/assets/*, /icons/*, manifest)
+  event.respondWith(
+    caches.match(request).then((cached) => {
+      const networkFetch = fetch(request)
+        .then((res) => {
+          if (res && res.status === 200) {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+          }
+          return res;
+        })
+        .catch(() => cached);
+      return cached || networkFetch;
+    })
+  );
+});
+
+self.addEventListener('push', (event) => {
+  let payload = {
+    title: 'KohaCon27 İstanbul',
+    body: 'Yeni bir konferans duyurusu yayınlandı.',
+    tag: 'kohacon27-alert',
+    url: '/',
+  };
+
+  if (event.data) {
+    try {
+      const parsed = event.data.json();
+      payload = {
+        title: parsed.title || payload.title,
+        body: parsed.body || payload.body,
+        tag: parsed.tag || payload.tag,
+        url: parsed.url || '/',
+      };
+    } catch {
+      payload.body = event.data.text() || payload.body;
+    }
+  }
+
+  event.waitUntil(
+    self.registration.showNotification(payload.title, {
+      body: payload.body,
+      icon: '/icons/icon-192.png',
+      badge: '/icons/icon-192.png',
+      tag: payload.tag,
+      renotify: true,
+      data: { url: payload.url },
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || '/';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        if ('focus' in client) {
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+      return undefined;
+    })
+  );
 });
