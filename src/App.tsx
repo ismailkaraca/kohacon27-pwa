@@ -106,6 +106,11 @@ function tsToMillis(val: unknown): number {
   return 0;
 }
 
+function annVersionKey(a: AnnouncementItem): string {
+  const ts = tsToMillis(a.createdAt);
+  return ts > 0 ? `${a.id}:${ts}` : a.id;
+}
+
 function nowTimeLabel(): string {
   return new Date().toTimeString().slice(0, 5);
 }
@@ -206,7 +211,7 @@ export default function App() {
   const [newAnnBody, setNewAnnBody] = useState<string>('');
   const [lastSeenAnnIds, setLastSeenAnnIds] = useState<string[]>(() => {
     try {
-      const raw = localStorage.getItem('kc27_seen_ann');
+      const raw = localStorage.getItem('kc27_seen_ann_v2');
       return raw ? (JSON.parse(raw) as string[]) : [];
     } catch {
       return [];
@@ -262,6 +267,7 @@ export default function App() {
   const [pushSubscribed, setPushSubscribed] = useState<boolean>(false);
   const [pushBusy, setPushBusy] = useState<boolean>(false);
   const [liveAlertBanner, setLiveAlertBanner] = useState<AnnouncementItem | null>(null);
+  const [resendingAnnId, setResendingAnnId] = useState<string | null>(null);
 
   const [sendNotifModalOpen, setSendNotifModalOpen] = useState<boolean>(false);
   const [sendNotifTitleTr, setSendNotifTitleTr] = useState<string>('');
@@ -333,11 +339,11 @@ export default function App() {
         setVenues(data.venues || []);
         const anns = data.announcements || [];
         if (!annInitializedRef.current) {
-          anns.forEach((a) => knownAnnIdsRef.current.add(a.id));
+          anns.forEach((a) => knownAnnIdsRef.current.add(annVersionKey(a)));
           annInitializedRef.current = true;
         } else {
-          const newlyAdded = anns.filter((a) => !knownAnnIdsRef.current.has(a.id));
-          anns.forEach((a) => knownAnnIdsRef.current.add(a.id));
+          const newlyAdded = anns.filter((a) => !knownAnnIdsRef.current.has(annVersionKey(a)));
+          anns.forEach((a) => knownAnnIdsRef.current.add(annVersionKey(a)));
           if (triggerAlertOnNewAnn && newlyAdded.length > 0 && notifEnabledRef.current) {
             const newest = newlyAdded[0];
             setLiveAlertBanner(newest);
@@ -354,10 +360,10 @@ export default function App() {
                       body,
                       icon: '/icons/icon-192.png',
                       badge: '/icons/icon-192.png',
-                      tag: newest.id,
+                      tag: annVersionKey(newest),
                     });
                   }
-                  new Notification(title, { body, icon: '/icons/icon-192.png', tag: newest.id });
+                  new Notification(title, { body, icon: '/icons/icon-192.png', tag: annVersionKey(newest) });
                   return undefined;
                 })
                 .catch(() => {});
@@ -565,11 +571,11 @@ export default function App() {
                 .sort((a, b) => tsToMillis(b.createdAt) - tsToMillis(a.createdAt));
 
               if (!annInitializedRef.current) {
-                list.forEach((a) => knownAnnIdsRef.current.add(a.id));
+                list.forEach((a) => knownAnnIdsRef.current.add(annVersionKey(a)));
                 annInitializedRef.current = true;
               } else {
-                const newlyAdded = list.filter((a) => !knownAnnIdsRef.current.has(a.id));
-                list.forEach((a) => knownAnnIdsRef.current.add(a.id));
+                const newlyAdded = list.filter((a) => !knownAnnIdsRef.current.has(annVersionKey(a)));
+                list.forEach((a) => knownAnnIdsRef.current.add(annVersionKey(a)));
                 if (newlyAdded.length > 0 && notifEnabledRef.current) {
                   const newest = newlyAdded[0];
                   setLiveAlertBanner(newest);
@@ -586,10 +592,10 @@ export default function App() {
                             body,
                             icon: '/icons/icon-192.png',
                             badge: '/icons/icon-192.png',
-                            tag: newest.id,
+                            tag: annVersionKey(newest),
                           });
                         }
-                        new Notification(title, { body, icon: '/icons/icon-192.png', tag: newest.id });
+                        new Notification(title, { body, icon: '/icons/icon-192.png', tag: annVersionKey(newest) });
                         return undefined;
                       })
                       .catch(() => {});
@@ -726,7 +732,7 @@ export default function App() {
   }, [activeTab, qrSubTab, badge]);
 
   const unreadCount = useMemo(
-    () => announcements.filter((a) => !lastSeenAnnIds.includes(a.id)).length,
+    () => announcements.filter((a) => !lastSeenAnnIds.includes(annVersionKey(a))).length,
     [announcements, lastSeenAnnIds]
   );
 
@@ -1154,10 +1160,10 @@ export default function App() {
   };
 
   const handleOpenAnnouncements = () => {
-    const allIds = announcements.map((a) => a.id);
+    const allIds = announcements.map(annVersionKey);
     setLastSeenAnnIds(allIds);
     try {
-      localStorage.setItem('kc27_seen_ann', JSON.stringify(allIds));
+      localStorage.setItem('kc27_seen_ann_v2', JSON.stringify(allIds));
     } catch {
       // ignore storage errors
     }
@@ -1458,6 +1464,55 @@ export default function App() {
       return;
     }
     setNotifWelcomeModalOpen(true);
+  };
+
+  const resendAdminNotification = async (a: AnnouncementItem) => {
+    if (!isAdmin || !auth.currentUser || resendingAnnId) return;
+    const isTr = lang === 'tr';
+    const title = isTr ? a.titleTr : a.titleEn;
+    const ok = window.confirm(
+      isTr
+        ? `"${title}" duyurusu tüm katılımcılara tekrar bildirim olarak gönderilsin mi?`
+        : `Resend "${title}" as a notification to all attendees?`
+    );
+    if (!ok) return;
+    setResendingAnnId(a.id);
+    try {
+      const token = await auth.currentUser.getIdToken();
+      const res = await fetch('/api/admin/resend-notification', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ announcementId: a.id, timeLabel: nowTimeLabel() }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        sentCount?: number;
+        activeSubscribers?: number;
+        error?: string;
+      };
+      if (!res.ok) {
+        pushToast(
+          isTr ? 'Bildirim tekrar gönderilemedi.' : 'Could not resend notification.',
+          'warning'
+        );
+        return;
+      }
+      pushToast(
+        isTr
+          ? `Bildirim tekrar gönderildi · ${data.activeSubscribers ?? 0} abone, ${data.sentCount ?? 0} cihaz`
+          : `Notification resent · ${data.activeSubscribers ?? 0} subscribers, ${data.sentCount ?? 0} devices`,
+        'success'
+      );
+    } catch {
+      pushToast(
+        isTr ? 'Bildirim tekrar gönderilemedi.' : 'Could not resend notification.',
+        'warning'
+      );
+    } finally {
+      setResendingAnnId(null);
+    }
   };
 
   const sendAdminNotification = async (payload: {
@@ -2453,11 +2508,14 @@ export default function App() {
                     </div>
                     <div className="divide-y divide-stone-100">
                       {announcements.slice(0, 3).map((a) => (
+                        <div
+                          key={a.id}
+                          className="flex items-start gap-2 py-2.5 first:pt-0 last:pb-0"
+                        >
                         <button
                           type="button"
-                          key={a.id}
                           onClick={handleOpenAnnouncements}
-                          className="w-full text-left py-2.5 first:pt-0 last:pb-0 space-y-0.5 hover:opacity-80 transition"
+                          className="flex-1 min-w-0 text-left space-y-0.5 hover:opacity-80 transition"
                         >
                           <div className="flex items-center justify-between gap-2">
                             <p className="text-xs font-bold text-slate-900 truncate">
@@ -2471,6 +2529,19 @@ export default function App() {
                             {isTr ? a.bodyTr : a.bodyEn}
                           </p>
                         </button>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            title={t(lang, 'resendNotifBtn')}
+                            aria-label={t(lang, 'resendNotifBtn')}
+                            disabled={resendingAnnId === a.id}
+                            onClick={() => void resendAdminNotification(a)}
+                            className="shrink-0 p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 disabled:opacity-50 transition"
+                          >
+                            <Send className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        </div>
                       ))}
                     </div>
                     {isAdmin && (
@@ -3696,10 +3767,34 @@ export default function App() {
                 <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                   {t(lang, 'allAnnouncements')}
                 </h4>
+                {isAdmin && announcements.length > 0 && (
+                  <p className="text-[11px] font-semibold text-rose-600 bg-rose-50 border border-rose-100 rounded-xl px-3 py-2 flex items-center gap-1.5">
+                    <Send className="w-3 h-3 shrink-0" />
+                    <span>{t(lang, 'resendHintAdmin')}</span>
+                  </p>
+                )}
                 {announcements.map((a) => (
                   <div
                     key={a.id}
-                    className="p-3.5 rounded-2xl border border-stone-200 bg-white space-y-1"
+                    {...(isAdmin
+                      ? {
+                          role: 'button',
+                          tabIndex: 0,
+                          'aria-label': `${t(lang, 'resendNotifBtn')}: ${isTr ? a.titleTr : a.titleEn}`,
+                          onClick: () => void resendAdminNotification(a),
+                          onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              void resendAdminNotification(a);
+                            }
+                          },
+                        }
+                      : {})}
+                    className={`p-3.5 rounded-2xl border border-stone-200 bg-white space-y-1 ${
+                      isAdmin
+                        ? 'cursor-pointer hover:border-rose-300 hover:bg-rose-50/30 transition'
+                        : ''
+                    } ${resendingAnnId === a.id ? 'opacity-60 pointer-events-none' : ''}`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <h5 className="text-sm font-bold text-slate-900">
@@ -3712,6 +3807,12 @@ export default function App() {
                     <p className="text-xs text-slate-600 leading-relaxed">
                       {isTr ? a.bodyTr : a.bodyEn}
                     </p>
+                    {isAdmin && (
+                      <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-bold">
+                        <Send className="w-3 h-3" />
+                        {resendingAnnId === a.id ? t(lang, 'resendingNotif') : t(lang, 'resendNotifBtn')}
+                      </span>
+                    )}
                   </div>
                 ))}
               </div>

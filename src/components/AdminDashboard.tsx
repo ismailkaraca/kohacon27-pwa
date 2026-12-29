@@ -27,6 +27,7 @@ import {
   Radio,
   RefreshCw,
   Search,
+  Send,
   ShieldCheck,
   Trash2,
   UserPlus,
@@ -225,6 +226,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Announcements state
   const [editingAnnId, setEditingAnnId] = useState<string | null>(null);
+  const [resendingAnnId, setResendingAnnId] = useState<string | null>(null);
   const [annTitleTr, setAnnTitleTr] = useState('');
   const [annTitleEn, setAnnTitleEn] = useState('');
   const [annBodyTr, setAnnBodyTr] = useState('');
@@ -776,6 +778,59 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           'warning'
         );
       }
+    }
+  };
+
+  const handleResendAnnouncement = async (a: AnnouncementItem) => {
+    if (resendingAnnId) return;
+    const title = isTr ? a.titleTr : a.titleEn;
+    if (
+      !window.confirm(
+        isTr
+          ? `"${title}" duyurusu tüm katılımcılara tekrar bildirim olarak gönderilsin mi?`
+          : `Resend "${title}" as a notification to all attendees?`
+      )
+    ) {
+      return;
+    }
+    setResendingAnnId(a.id);
+    try {
+      const token = await getToken();
+      const now = new Date();
+      const timeLabel = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      const res = await fetch('/api/admin/resend-notification', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ announcementId: a.id, timeLabel }),
+      });
+      if (!res.ok) {
+        const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errBody.error || `resend_failed_${res.status}`);
+      }
+      const data = (await res.json()) as {
+        sentCount?: number;
+        totalSubscribers?: number;
+        activeSubscribers?: number;
+      };
+      onNotify(
+        isTr
+          ? `Bildirim tekrar gönderildi! (${data.activeSubscribers ?? data.totalSubscribers ?? 0} aktif katılımcı, ${data.sentCount ?? 0} arka plan cihaz bildirimi)`
+          : `Notification resent! (${data.activeSubscribers ?? data.totalSubscribers ?? 0} active attendees, ${data.sentCount ?? 0} background push devices)`,
+        'success'
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      onNotify(
+        isTr
+          ? `Bildirim tekrar gönderilemedi${msg ? `: ${msg}` : '.'}`
+          : `Failed to resend notification${msg ? `: ${msg}` : '.'}`,
+        'warning'
+      );
+    } finally {
+      setResendingAnnId(null);
     }
   };
 
@@ -2179,12 +2234,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </form>
 
           <div className="xl:col-span-7 bg-white rounded-2xl border border-stone-200 divide-y divide-stone-100 shadow-sm overflow-hidden">
+            {announcements.length > 0 && (
+              <div className="px-4 py-2.5 bg-rose-50/60 text-[11px] font-semibold text-rose-700 flex items-center gap-1.5">
+                <Send className="w-3 h-3 shrink-0" />
+                <span>
+                  {isTr
+                    ? 'Geçmiş Duyurular — Tekrar bildirim göndermek için duyurunun üzerine tıklayın'
+                    : 'Past Announcements — Click an announcement to resend it as a notification'}
+                </span>
+              </div>
+            )}
             {announcements.map((a) => (
               <div
                 key={a.id}
-                className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-rose-50/30 transition"
               >
-                <div className="space-y-1 min-w-0">
+                <button
+                  type="button"
+                  disabled={resendingAnnId === a.id}
+                  onClick={() => void handleResendAnnouncement(a)}
+                  title={isTr ? 'Tekrar bildirim gönder' : 'Resend notification'}
+                  className="space-y-1 min-w-0 flex-1 text-left cursor-pointer disabled:opacity-60"
+                >
                   <div className="flex items-center gap-2">
                     <span className="px-2 py-0.5 rounded-md bg-stone-100 text-[10px] font-bold text-slate-600">
                       {a.timeLabel}
@@ -2194,8 +2265,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </p>
                   </div>
                   <p className="text-xs text-slate-600">{isTr ? a.bodyTr : a.bodyEn}</p>
-                </div>
+                </button>
                 <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={resendingAnnId === a.id}
+                    onClick={() => void handleResendAnnouncement(a)}
+                    className="px-2.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold flex items-center gap-1 disabled:opacity-60"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>
+                      {resendingAnnId === a.id
+                        ? isTr
+                          ? 'Gönderiliyor...'
+                          : 'Sending...'
+                        : isTr
+                        ? 'Tekrar Gönder'
+                        : 'Resend'}
+                    </span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => {

@@ -698,6 +698,66 @@ app.post('/api/push/unsubscribe', async (req, res) => {
   }
 });
 
+async function broadcastPushToSubscribers({ titleTr, titleEn, bodyTr, bodyEn, tag }) {
+  let sentCount = 0;
+  let activeSubscribers = 0;
+  let pushDevices = 0;
+  try {
+    const subSnap = await db.collection('_push_subscriptions').get();
+    const uniqueUids = new Set(
+      subSnap.docs.map((docSnap) => docSnap.data()?.uid).filter(Boolean)
+    );
+    activeSubscribers = uniqueUids.size;
+    const pushDocs = subSnap.docs.filter((docSnap) =>
+      Boolean(docSnap.data()?.subscription?.endpoint)
+    );
+    pushDevices = pushDocs.length;
+
+    if (pushDocs.length > 0) {
+      await ensureVapidKeys();
+      const BATCH_SIZE = 50;
+      for (let i = 0; i < pushDocs.length; i += BATCH_SIZE) {
+        const chunk = pushDocs.slice(i, i + BATCH_SIZE);
+        const results = await Promise.allSettled(
+          chunk.map(async (docSnap) => {
+            const data = docSnap.data();
+            const payload = JSON.stringify({
+              title: data.lang === 'en' ? titleEn : titleTr,
+              body: data.lang === 'en' ? bodyEn : bodyTr,
+              tag,
+              url: '/',
+            });
+            try {
+              await webpush.sendNotification(data.subscription, payload);
+              return true;
+            } catch (pushErr) {
+              const statusCode =
+                pushErr && typeof pushErr === 'object' && 'statusCode' in pushErr
+                  ? Number(pushErr.statusCode)
+                  : 0;
+              if (statusCode === 404 || statusCode === 410) {
+                await docSnap.ref.delete().catch(() => {});
+              } else {
+                console.warn('Web push send failed:', statusCode || pushErr);
+              }
+              return false;
+            }
+          })
+        );
+        sentCount += results.filter((r) => r.status === 'fulfilled' && r.value === true).length;
+      }
+    }
+  } catch (pushSetupErr) {
+    console.error('Web push broadcast warning:', pushSetupErr);
+  }
+  return {
+    sentCount,
+    totalSubscribers: Math.max(activeSubscribers, pushDevices),
+    pushDevices,
+    activeSubscribers,
+  };
+}
+
 app.post('/api/admin/send-notification', async (req, res) => {
   const admin = await verifyAdminRequest(req, res);
   if (!admin) return;
@@ -726,69 +786,63 @@ app.post('/api/admin/send-notification', async (req, res) => {
     invalidateCatalogCache();
     invalidateOverviewCache();
 
-    let sentCount = 0;
-    let activeSubscribers = 0;
-    let pushDevices = 0;
-    try {
-      const subSnap = await db.collection('_push_subscriptions').get();
-      const uniqueUids = new Set(
-        subSnap.docs.map((docSnap) => docSnap.data()?.uid).filter(Boolean)
-      );
-      activeSubscribers = uniqueUids.size;
-      const pushDocs = subSnap.docs.filter((docSnap) =>
-        Boolean(docSnap.data()?.subscription?.endpoint)
-      );
-      pushDevices = pushDocs.length;
-
-      if (pushDocs.length > 0) {
-        await ensureVapidKeys();
-        const BATCH_SIZE = 50;
-        for (let i = 0; i < pushDocs.length; i += BATCH_SIZE) {
-          const chunk = pushDocs.slice(i, i + BATCH_SIZE);
-          const results = await Promise.allSettled(
-            chunk.map(async (docSnap) => {
-              const data = docSnap.data();
-              const payload = JSON.stringify({
-                title: data.lang === 'en' ? titleEn : titleTr,
-                body: data.lang === 'en' ? bodyEn : bodyTr,
-                tag: annRef.id,
-                url: '/',
-              });
-              try {
-                await webpush.sendNotification(data.subscription, payload);
-                return true;
-              } catch (pushErr) {
-                const statusCode =
-                  pushErr && typeof pushErr === 'object' && 'statusCode' in pushErr
-                    ? Number(pushErr.statusCode)
-                    : 0;
-                if (statusCode === 404 || statusCode === 410) {
-                  await docSnap.ref.delete().catch(() => {});
-                } else {
-                  console.warn('Web push send failed:', statusCode || pushErr);
-                }
-                return false;
-              }
-            })
-          );
-          sentCount += results.filter((r) => r.status === 'fulfilled' && r.value === true).length;
-        }
-      }
-    } catch (pushSetupErr) {
-      console.error('Web push broadcast warning:', pushSetupErr);
-    }
-
-    return res.status(201).json({
-      ok: true,
-      id: annRef.id,
-      sentCount,
-      totalSubscribers: Math.max(activeSubscribers, pushDevices),
-      pushDevices,
-      activeSubscribers,
+    const stats = await broadcastPushToSubscribers({
+      titleTr,
+      titleEn,
+      bodyTr,
+      bodyEn,
+      tag: `${annRef.id}-${Date.now()}`,
     });
+
+    return res.status(201).json({ ok: true, id: annRef.id, ...stats });
   } catch (err) {
     console.error('Send notification error:', err);
     return res.status(503).json({ error: 'Unable to publish notification right now.' });
+  }
+});
+
+app.post('/api/admin/resend-notification', async (req, res) => {
+  const admin = await verifyAdminRequest(req, res);
+  if (!admin) return;
+
+  const announcementId = String(req.body?.announcementId || '').trim();
+  if (!announcementId || announcementId.length > 128 || announcementId.includes('/')) {
+    return res.status(400).json({ error: 'A valid announcement id is required.' });
+  }
+  const timeLabel = String(req.body?.timeLabel || new Date().toTimeString().slice(0, 5))
+    .trim()
+    .slice(0, 30);
+
+  try {
+    const ref = db.collection('announcements').doc(announcementId);
+    const snap = await ref.get();
+    if (!snap.exists) {
+      return res.status(404).json({ error: 'Announcement not found.' });
+    }
+    const data = snap.data() || {};
+    const titleTr = String(data.titleTr || '').slice(0, 200);
+    const bodyTr = String(data.bodyTr || '').slice(0, 2000);
+    const titleEn = (String(data.titleEn || '') || titleTr).slice(0, 200);
+    const bodyEn = (String(data.bodyEn || '') || bodyTr).slice(0, 2000);
+
+    // Refresh the existing announcement (no duplicate doc) so open clients
+    // detect a new version and show the live banner + unread indicator.
+    await ref.update({ timeLabel, createdAt: FieldValue.serverTimestamp() });
+    invalidateCatalogCache();
+    invalidateOverviewCache();
+
+    const stats = await broadcastPushToSubscribers({
+      titleTr,
+      titleEn,
+      bodyTr,
+      bodyEn,
+      tag: `${announcementId}-${Date.now()}`,
+    });
+
+    return res.json({ ok: true, id: announcementId, ...stats });
+  } catch (err) {
+    console.error('Resend notification error:', err);
+    return res.status(503).json({ error: 'Unable to resend notification right now.' });
   }
 });
 
