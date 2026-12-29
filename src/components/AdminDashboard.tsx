@@ -745,13 +745,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           body: JSON.stringify({ titleTr, titleEn, bodyTr, bodyEn, timeLabel }),
         });
         if (!res.ok) {
-          throw new Error(`send_notification_failed_${res.status}`);
+          const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+          throw new Error(errBody.error || `send_notification_failed_${res.status}`);
         }
-        const data = (await res.json()) as { sentCount?: number; totalSubscribers?: number };
+        const data = (await res.json()) as {
+          sentCount?: number;
+          totalSubscribers?: number;
+          activeSubscribers?: number;
+        };
         onNotify(
           isTr
-            ? `Bildirim yayınlandı! (${data.sentCount ?? 0}/${data.totalSubscribers ?? 0} kayıtlı cihaza iletildi)`
-            : `Notification sent! (${data.sentCount ?? 0}/${data.totalSubscribers ?? 0} subscribed devices)`,
+            ? `Bildirim yayınlandı! (${data.activeSubscribers ?? data.totalSubscribers ?? 0} aktif katılımcı, ${data.sentCount ?? 0} arka plan cihaz bildirimi)`
+            : `Notification published! (${data.activeSubscribers ?? data.totalSubscribers ?? 0} active attendees, ${data.sentCount ?? 0} background push devices)`,
           'success'
         );
       }
@@ -760,8 +765,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       if (editingAnnId) {
         handleFirestoreError(err, OperationType.UPDATE, `announcements/${editingAnnId}`);
       } else {
+        const msg = err instanceof Error ? err.message : '';
         onNotify(
-          isTr ? 'Bildirim gönderilirken bir hata oluştu.' : 'Failed to send notification.',
+          isTr
+            ? `Bildirim gönderilemedi${msg ? `: ${msg}` : '.'}`
+            : `Failed to send notification${msg ? `: ${msg}` : '.'}`,
           'warning'
         );
       }

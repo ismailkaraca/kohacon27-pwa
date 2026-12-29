@@ -474,10 +474,10 @@ app.post('/api/badge/ensure', async (req, res) => {
 
   let decoded;
   try {
-    decoded = await adminAuth.verifyIdToken(idToken, true);
+    decoded = await adminAuth.verifyIdToken(idToken);
   } catch (err) {
     console.error('Auth verification error:', err);
-    return res.status(401).json({ error: 'Invalid or revoked ID token.' });
+    return res.status(401).json({ error: 'Invalid or expired ID token.' });
   }
 
   try {
@@ -491,15 +491,19 @@ app.post('/api/badge/ensure', async (req, res) => {
       return res.json(serializeDoc(existing));
     }
 
+    const fallbackName =
+      decoded.name || (decoded.email ? decoded.email.split('@')[0] : 'KohaCon27 Katılımcısı');
     const displayName =
-      String(decoded.name || 'KohaCon27 Attendee').trim().slice(0, 120) || 'KohaCon27 Attendee';
+      String(req.body?.name || fallbackName).trim().slice(0, 120) || 'KohaCon27 Katılımcısı';
+    const org = String(req.body?.org || 'Koha Community').trim().slice(0, 160) || 'Koha Community';
+    const country = String(req.body?.country || 'Türkiye').trim().slice(0, 80) || 'Türkiye';
     const regId = await generateUniqueRegId();
     const docData = {
       uid,
       name: displayName,
-      org: 'Koha Community',
+      org,
       badgeCategory: isVerifiedAdmin ? 'Organizer' : 'Attendee',
-      country: 'Türkiye',
+      country,
       regId,
       updatedAt: FieldValue.serverTimestamp(),
     };
@@ -556,10 +560,10 @@ async function verifyUserRequest(req, res) {
     return null;
   }
   try {
-    return await adminAuth.verifyIdToken(idToken, true);
+    return await adminAuth.verifyIdToken(idToken);
   } catch (err) {
     console.error('User auth verification error:', err);
-    res.status(401).json({ error: 'Invalid or revoked ID token.' });
+    res.status(401).json({ error: 'Invalid or expired ID token.' });
     return null;
   }
 }
@@ -593,6 +597,22 @@ app.post('/api/push/subscribe', async (req, res) => {
   const user = await verifyUserRequest(req, res);
   if (!user) return;
 
+  const lang = req.body?.lang === 'en' ? 'en' : 'tr';
+  if (req.body?.mode === 'inapp') {
+    try {
+      await db.collection('_push_subscriptions').doc(`inapp_${user.uid}`).set({
+        uid: user.uid,
+        mode: 'inapp',
+        lang,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      return res.json({ ok: true, mode: 'inapp' });
+    } catch (err) {
+      console.error('In-app push subscribe error:', err);
+      return res.status(503).json({ error: 'Unable to save subscription right now.' });
+    }
+  }
+
   const sub = req.body?.subscription;
   const endpoint = typeof sub?.endpoint === 'string' ? sub.endpoint.trim() : '';
   const p256dh = typeof sub?.keys?.p256dh === 'string' ? sub.keys.p256dh.trim() : '';
@@ -606,7 +626,8 @@ app.post('/api/push/subscribe', async (req, res) => {
     const subId = hashEndpoint(endpoint);
     await db.collection('_push_subscriptions').doc(subId).set({
       uid: user.uid,
-      lang: req.body?.lang === 'en' ? 'en' : 'tr',
+      mode: 'webpush',
+      lang,
       subscription: {
         endpoint,
         expirationTime: sub.expirationTime ?? null,
@@ -614,7 +635,8 @@ app.post('/api/push/subscribe', async (req, res) => {
       },
       updatedAt: FieldValue.serverTimestamp(),
     });
-    return res.json({ ok: true });
+    await db.collection('_push_subscriptions').doc(`inapp_${user.uid}`).delete().catch(() => {});
+    return res.json({ ok: true, mode: 'webpush' });
   } catch (err) {
     console.error('Push subscribe error:', err);
     return res.status(503).json({ error: 'Unable to save subscription right now.' });
@@ -625,19 +647,30 @@ app.post('/api/push/unsubscribe', async (req, res) => {
   const user = await verifyUserRequest(req, res);
   if (!user) return;
 
+  const isAdminUser = user.email === 'ismail.krc@gmail.com' && user.email_verified === true;
   const endpoint = typeof req.body?.endpoint === 'string' ? req.body.endpoint.trim() : '';
-  if (!endpoint.startsWith('https://')) {
-    return res.status(400).json({ error: 'Invalid endpoint.' });
-  }
+  const allForUser = req.body?.allForUser === true;
 
   try {
-    const subId = hashEndpoint(endpoint);
-    const ref = db.collection('_push_subscriptions').doc(subId);
-    const snap = await ref.get();
-    const isAdminUser = user.email === 'ismail.krc@gmail.com' && user.email_verified === true;
-    if (snap.exists && (snap.data()?.uid === user.uid || isAdminUser)) {
-      await ref.delete();
+    await db.collection('_push_subscriptions').doc(`inapp_${user.uid}`).delete().catch(() => {});
+
+    if (endpoint.startsWith('https://')) {
+      const subId = hashEndpoint(endpoint);
+      const ref = db.collection('_push_subscriptions').doc(subId);
+      const snap = await ref.get();
+      if (snap.exists && (snap.data()?.uid === user.uid || isAdminUser)) {
+        await ref.delete();
+      }
     }
+
+    if (allForUser) {
+      const userSubs = await db
+        .collection('_push_subscriptions')
+        .where('uid', '==', user.uid)
+        .get();
+      await Promise.all(userSubs.docs.map((d) => d.ref.delete().catch(() => {})));
+    }
+
     return res.json({ ok: true });
   } catch (err) {
     console.error('Push unsubscribe error:', err);
@@ -674,39 +707,49 @@ app.post('/api/admin/send-notification', async (req, res) => {
     bootstrapCachedAt = 0;
 
     let sentCount = 0;
-    let totalSubscribers = 0;
+    let activeSubscribers = 0;
+    let pushDevices = 0;
     try {
-      await ensureVapidKeys();
       const subSnap = await db.collection('_push_subscriptions').get();
-      totalSubscribers = subSnap.size;
-      const results = await Promise.allSettled(
-        subSnap.docs.map(async (docSnap) => {
-          const data = docSnap.data();
-          if (!data?.subscription?.endpoint) return false;
-          const payload = JSON.stringify({
-            title: data.lang === 'en' ? titleEn : titleTr,
-            body: data.lang === 'en' ? bodyEn : bodyTr,
-            tag: annRef.id,
-            url: '/',
-          });
-          try {
-            await webpush.sendNotification(data.subscription, payload);
-            return true;
-          } catch (pushErr) {
-            const statusCode =
-              pushErr && typeof pushErr === 'object' && 'statusCode' in pushErr
-                ? Number(pushErr.statusCode)
-                : 0;
-            if (statusCode === 404 || statusCode === 410) {
-              await docSnap.ref.delete().catch(() => {});
-            } else {
-              console.warn('Web push send failed:', statusCode || pushErr);
-            }
-            return false;
-          }
-        })
+      const uniqueUids = new Set(
+        subSnap.docs.map((docSnap) => docSnap.data()?.uid).filter(Boolean)
       );
-      sentCount = results.filter((r) => r.status === 'fulfilled' && r.value === true).length;
+      activeSubscribers = uniqueUids.size;
+      const pushDocs = subSnap.docs.filter((docSnap) =>
+        Boolean(docSnap.data()?.subscription?.endpoint)
+      );
+      pushDevices = pushDocs.length;
+
+      if (pushDocs.length > 0) {
+        await ensureVapidKeys();
+        const results = await Promise.allSettled(
+          pushDocs.map(async (docSnap) => {
+            const data = docSnap.data();
+            const payload = JSON.stringify({
+              title: data.lang === 'en' ? titleEn : titleTr,
+              body: data.lang === 'en' ? bodyEn : bodyTr,
+              tag: annRef.id,
+              url: '/',
+            });
+            try {
+              await webpush.sendNotification(data.subscription, payload);
+              return true;
+            } catch (pushErr) {
+              const statusCode =
+                pushErr && typeof pushErr === 'object' && 'statusCode' in pushErr
+                  ? Number(pushErr.statusCode)
+                  : 0;
+              if (statusCode === 404 || statusCode === 410) {
+                await docSnap.ref.delete().catch(() => {});
+              } else {
+                console.warn('Web push send failed:', statusCode || pushErr);
+              }
+              return false;
+            }
+          })
+        );
+        sentCount = results.filter((r) => r.status === 'fulfilled' && r.value === true).length;
+      }
     } catch (pushSetupErr) {
       console.error('Web push broadcast warning:', pushSetupErr);
     }
@@ -715,7 +758,9 @@ app.post('/api/admin/send-notification', async (req, res) => {
       ok: true,
       id: annRef.id,
       sentCount,
-      totalSubscribers,
+      totalSubscribers: Math.max(activeSubscribers, pushDevices),
+      pushDevices,
+      activeSubscribers,
     });
   } catch (err) {
     console.error('Send notification error:', err);
@@ -738,10 +783,13 @@ app.get('/api/admin/overview', async (req, res) => {
       if (!sid) return;
       favoritesBySession[sid] = (favoritesBySession[sid] || 0) + 1;
     });
+    const uniqueSubscriberUids = new Set(
+      pushSnap.docs.map((docSnap) => docSnap.data()?.uid).filter(Boolean)
+    );
     return res.json({
       totalFavorites: favSnap.size,
       favoritesBySession,
-      pushSubscribersCount: pushSnap.size,
+      pushSubscribersCount: uniqueSubscriberUids.size || pushSnap.size,
     });
   } catch (err) {
     console.error('Admin overview error:', err);

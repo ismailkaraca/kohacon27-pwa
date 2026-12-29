@@ -35,6 +35,7 @@ import {
   Lock,
   LogIn,
   LogOut,
+  Mail,
   Map as MapIcon,
   MapPin,
   MessageSquarePlus,
@@ -55,10 +56,16 @@ import {
 } from 'lucide-react';
 import {
   auth,
+  consumePendingProfile,
   db,
+  formatAuthError,
   getStandaloneUrl,
   handleFirestoreError,
   OperationType,
+  registerWithEmail,
+  resetPasswordForEmail,
+  signInAsGuest,
+  signInWithEmail,
   signInWithGoogle,
   signOutUser,
 } from './firebase';
@@ -133,6 +140,46 @@ function slugifySessionId(input: string): string {
 
 const HALL_CHOICES = HALLS.filter((h) => h.id !== 'ALL');
 
+type AuthModalTab = 'email-login' | 'email-register' | 'guest';
+
+function playAlertChime() {
+  try {
+    if ('vibrate' in navigator) {
+      navigator.vibrate([120, 60, 120]);
+    }
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(660, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.14);
+    gain.gain.setValueAtTime(0.08, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.36);
+  } catch {
+    // ignore autoplay / audio restrictions
+  }
+}
+
+async function getReadyServiceWorker(timeoutMs = 5000): Promise<ServiceWorkerRegistration | null> {
+  if (!('serviceWorker' in navigator)) return null;
+  try {
+    return await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise<null>((resolve) => window.setTimeout(() => resolve(null), timeoutMs)),
+    ]);
+  } catch {
+    return null;
+  }
+}
+
 export default function App() {
   const [lang, setLang] = useState<Lang>(() => {
     const saved = localStorage.getItem('kc27_lang');
@@ -176,6 +223,16 @@ export default function App() {
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [showAuthFallback, setShowAuthFallback] = useState<boolean>(false);
 
+  const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
+  const [authModalTab, setAuthModalTab] = useState<AuthModalTab>('email-login');
+  const [authEmail, setAuthEmail] = useState<string>('');
+  const [authPassword, setAuthPassword] = useState<string>('');
+  const [authName, setAuthName] = useState<string>('');
+  const [authOrg, setAuthOrg] = useState<string>('');
+  const [authBusy, setAuthBusy] = useState<boolean>(false);
+  const [authError, setAuthError] = useState<string>('');
+  const authResolverRef = useRef<((u: User | null) => void) | null>(null);
+
   const [loading, setLoading] = useState<boolean>(true);
   const [sessions, setSessions] = useState<SessionItem[]>([]);
   const [speakers, setSpeakers] = useState<SpeakerItem[]>([]);
@@ -197,6 +254,9 @@ export default function App() {
   const knownAnnIdsRef = useRef<Set<string>>(new Set());
   const annInitializedRef = useRef<boolean>(false);
 
+  const [notifEnabled, setNotifEnabled] = useState<boolean>(true);
+  const notifEnabledRef = useRef<boolean>(true);
+  const [notifWelcomeModalOpen, setNotifWelcomeModalOpen] = useState<boolean>(false);
   const [pushSubscribed, setPushSubscribed] = useState<boolean>(false);
   const [pushBusy, setPushBusy] = useState<boolean>(false);
   const [liveAlertBanner, setLiveAlertBanner] = useState<AnnouncementItem | null>(null);
@@ -283,6 +343,37 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    notifEnabledRef.current = notifEnabled;
+  }, [notifEnabled]);
+
+  // Poll public announcements for signed-out visitors so live alerts still arrive
+  useEffect(() => {
+    if (authUser) return;
+    const timer = window.setInterval(() => {
+      fetch('/api/public/bootstrap')
+        .then((res) => (res.ok ? (res.json() as Promise<BootstrapPayload>) : null))
+        .then((data) => {
+          if (!data?.announcements) return;
+          const anns = data.announcements;
+          if (!annInitializedRef.current) {
+            anns.forEach((a) => knownAnnIdsRef.current.add(a.id));
+            annInitializedRef.current = true;
+          } else {
+            const newlyAdded = anns.filter((a) => !knownAnnIdsRef.current.has(a.id));
+            anns.forEach((a) => knownAnnIdsRef.current.add(a.id));
+            if (newlyAdded.length > 0 && notifEnabledRef.current) {
+              setLiveAlertBanner(newlyAdded[0]);
+              playAlertChime();
+            }
+          }
+          setAnnouncements(anns);
+        })
+        .catch(() => {});
+    }, 25000);
+    return () => window.clearInterval(timer);
+  }, [authUser]);
+
   // Auth listener & scoped real-time Firestore subscriptions
   useEffect(() => {
     let unsubs: Unsubscribe[] = [];
@@ -306,12 +397,25 @@ export default function App() {
         setApprovedQuestionsMap({});
         setOwnQuestionsMap({});
         setQaModMode(false);
+        setNotifEnabled(true);
+        setNotifWelcomeModalOpen(false);
         return;
+      }
+
+      const optedOut = localStorage.getItem(`kc27_notif_optout_${user.uid}`) === '1';
+      setNotifEnabled(!optedOut);
+      notifEnabledRef.current = !optedOut;
+      if (!optedOut) {
+        const welcomeSeen = localStorage.getItem(`kc27_notif_welcome_${user.uid}`) === '1';
+        if (!welcomeSeen) {
+          setNotifWelcomeModalOpen(true);
+        }
       }
 
       const userIsAdmin = user.email === ADMIN_EMAIL && user.emailVerified;
 
       // Ensure personal badge document exists via server-side random regId minting
+      const pendingProfile = consumePendingProfile();
       const badgeRef = doc(db, 'badges', user.uid);
       try {
         const snap = await getDoc(badgeRef);
@@ -321,7 +425,14 @@ export default function App() {
           if (myGen !== authGen) return;
           const res = await fetch('/api/badge/ensure', {
             method: 'POST',
-            headers: { Authorization: `Bearer ${idToken}` },
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({
+              name: pendingProfile?.name || user.displayName || undefined,
+              org: pendingProfile?.org || undefined,
+            }),
           });
           if (!res.ok) {
             throw new Error(`badge_init_failed_${res.status}`);
@@ -387,22 +498,28 @@ export default function App() {
             } else {
               const newlyAdded = list.filter((a) => !knownAnnIdsRef.current.has(a.id));
               list.forEach((a) => knownAnnIdsRef.current.add(a.id));
-              if (newlyAdded.length > 0) {
+              if (newlyAdded.length > 0 && notifEnabledRef.current) {
                 const newest = newlyAdded[0];
                 setLiveAlertBanner(newest);
-                if ('Notification' in window && Notification.permission === 'granted' && 'serviceWorker' in navigator) {
-                  void navigator.serviceWorker.ready
-                    .then((reg) =>
-                      reg.showNotification(
-                        localStorage.getItem('kc27_lang') === 'en' ? newest.titleEn : newest.titleTr,
-                        {
-                          body: localStorage.getItem('kc27_lang') === 'en' ? newest.bodyEn : newest.bodyTr,
+                playAlertChime();
+                if ('Notification' in window && Notification.permission === 'granted') {
+                  const title =
+                    localStorage.getItem('kc27_lang') === 'en' ? newest.titleEn : newest.titleTr;
+                  const body =
+                    localStorage.getItem('kc27_lang') === 'en' ? newest.bodyEn : newest.bodyTr;
+                  void getReadyServiceWorker(3000)
+                    .then((reg) => {
+                      if (reg) {
+                        return reg.showNotification(title, {
+                          body,
                           icon: '/icons/icon-192.png',
                           badge: '/icons/icon-192.png',
                           tag: newest.id,
-                        }
-                      )
-                    )
+                        });
+                      }
+                      new Notification(title, { body, icon: '/icons/icon-192.png', tag: newest.id });
+                      return undefined;
+                    })
                     .catch(() => {});
                 }
               }
@@ -551,19 +668,150 @@ export default function App() {
     [announcements, lastSeenAnnIds]
   );
 
-  const ensureSignedIn = async (): Promise<User | null> => {
-    if (auth.currentUser) return auth.currentUser;
-    const res = await signInWithGoogle();
-    if (res.needsExternalBrowser) {
-      setShowAuthFallback(true);
-      pushToast(t(lang, 'authFallbackHint'), 'warning');
-      return null;
+  const completeAuthModal = (user: User | null) => {
+    setAuthModalOpen(false);
+    setAuthError('');
+    setAuthBusy(false);
+    const resolve = authResolverRef.current;
+    authResolverRef.current = null;
+    if (resolve) resolve(user);
+  };
+
+  const ensureSignedIn = (initialTab?: AuthModalTab): Promise<User | null> => {
+    if (auth.currentUser) return Promise.resolve(auth.currentUser);
+    if (authResolverRef.current) {
+      authResolverRef.current(null);
+      authResolverRef.current = null;
     }
-    if (res.user) {
-      setShowAuthFallback(false);
-      return res.user;
+    if (initialTab) setAuthModalTab(initialTab);
+    setAuthError('');
+    setAuthModalOpen(true);
+    return new Promise<User | null>((resolve) => {
+      authResolverRef.current = resolve;
+    });
+  };
+
+  const handleDirectGoogleSignIn = async () => {
+    setAuthBusy(true);
+    setAuthError('');
+    try {
+      const res = await signInWithGoogle();
+      if (res.needsExternalBrowser) {
+        setShowAuthFallback(true);
+        const msg = t(lang, 'authFallbackHint');
+        setAuthError(msg);
+        pushToast(msg, 'warning');
+        return;
+      }
+      if (res.user) {
+        setShowAuthFallback(false);
+        setAuthUser(res.user);
+        completeAuthModal(res.user);
+        return;
+      }
+      if (res.errorCode) {
+        setAuthError(formatAuthError(res.errorCode, lang));
+      }
+    } finally {
+      setAuthBusy(false);
     }
-    return null;
+  };
+
+  const handleEmailAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError('');
+    if (!authEmail.trim() || !authPassword) return;
+    if (authModalTab === 'email-register' && !authName.trim()) {
+      setAuthError(lang === 'tr' ? 'Lütfen adınızı ve soyadınızı girin.' : 'Please enter your full name.');
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      const res =
+        authModalTab === 'email-register'
+          ? await registerWithEmail({
+              name: authName,
+              org: authOrg,
+              email: authEmail,
+              password: authPassword,
+            })
+          : await signInWithEmail(authEmail, authPassword);
+      if (res.user) {
+        setShowAuthFallback(false);
+        setAuthUser(res.user);
+        setAuthPassword('');
+        completeAuthModal(res.user);
+        if (authModalTab === 'email-register') {
+          pushToast(
+            lang === 'tr'
+              ? 'Hesabınız oluşturuldu ve giriş yapıldı!'
+              : 'Account created and signed in!',
+            'success'
+          );
+        }
+        return;
+      }
+      setAuthError(formatAuthError(res.errorCode, lang));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handlePasswordReset = async () => {
+    setAuthError('');
+    const target = authEmail.trim();
+    if (!target) {
+      setAuthError(
+        lang === 'tr'
+          ? 'Şifre sıfırlama bağlantısı için önce e-posta adresinizi yazın.'
+          : 'Enter your email address first to receive a reset link.'
+      );
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      const res = await resetPasswordForEmail(target);
+      if (res.ok) {
+        pushToast(
+          lang === 'tr'
+            ? 'Şifre sıfırlama bağlantısı e-posta adresinize gönderildi.'
+            : 'Password reset link sent to your email.',
+          'success'
+        );
+      } else {
+        setAuthError(formatAuthError(res.errorCode, lang));
+      }
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleGuestAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError('');
+    if (!authName.trim()) {
+      setAuthError(lang === 'tr' ? 'Lütfen adınızı ve soyadınızı girin.' : 'Please enter your full name.');
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      const res = await signInAsGuest({ name: authName, org: authOrg });
+      if (res.user) {
+        setShowAuthFallback(false);
+        setAuthUser(res.user);
+        completeAuthModal(res.user);
+        pushToast(
+          lang === 'tr'
+            ? 'Misafir olarak giriş yapıldı!'
+            : 'Signed in as guest!',
+          'success'
+        );
+        return;
+      }
+      setAuthError(formatAuthError(res.errorCode, lang));
+    } finally {
+      setAuthBusy(false);
+    }
   };
 
   const handleToggleLanguage = () => {
@@ -851,102 +1099,250 @@ export default function App() {
     setAnnModalOpen(true);
   };
 
-  useEffect(() => {
-    let active = true;
-    if (!authUser || !('serviceWorker' in navigator) || !('PushManager' in window)) {
-      setPushSubscribed(false);
-      return;
+  const showImmediateWelcomeNotification = (targetLang: Lang) => {
+    const titleTr = 'KohaCon27 İstanbul Bildirimleri Aktif';
+    const titleEn = 'KohaCon27 İstanbul Alerts Active';
+    const bodyTr = 'Önemli bilgi ve güncellemeler size bildirim olarak gelecektir.';
+    const bodyEn = 'Important information and updates will be sent to you as notifications.';
+    setLiveAlertBanner({
+      id: `welcome-${Date.now()}`,
+      authorId: 'system',
+      titleTr,
+      titleEn,
+      bodyTr,
+      bodyEn,
+      timeLabel: nowTimeLabel(),
+      createdAt: Date.now(),
+    });
+    playAlertChime();
+    if ('Notification' in window && Notification.permission === 'granted') {
+      const title = targetLang === 'en' ? titleEn : titleTr;
+      const body = targetLang === 'en' ? bodyEn : bodyTr;
+      void getReadyServiceWorker(3000)
+        .then((reg) => {
+          if (reg) {
+            return reg.showNotification(title, {
+              body,
+              icon: '/icons/icon-192.png',
+              badge: '/icons/icon-192.png',
+              tag: 'kohacon27-welcome',
+            });
+          }
+          new Notification(title, { body, icon: '/icons/icon-192.png', tag: 'kohacon27-welcome' });
+          return undefined;
+        })
+        .catch(() => {});
     }
-    navigator.serviceWorker.ready
-      .then((reg) => reg.pushManager.getSubscription())
-      .then((sub) => {
-        if (active) setPushSubscribed(Boolean(sub));
-      })
-      .catch(() => {
-        if (active) setPushSubscribed(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [authUser]);
+  };
 
-  const handleTogglePushSubscription = async () => {
-    const user = await ensureSignedIn();
-    if (!user) return;
-    if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
-      pushToast(t(lang, 'pushUnsupportedToast'), 'warning');
-      return;
+  const syncPushEnrollment = async (
+    user: User,
+    options: { requestBrowserPerm: boolean }
+  ): Promise<'webpush' | 'inapp'> => {
+    if (
+      options.requestBrowserPerm &&
+      'Notification' in window &&
+      Notification.permission === 'default'
+    ) {
+      await Notification.requestPermission().catch(() => {});
     }
-    setPushBusy(true);
+
+    const idToken = await user.getIdToken();
+    let enrolledWebPush = false;
+
+    if (
+      'Notification' in window &&
+      Notification.permission === 'granted' &&
+      'serviceWorker' in navigator &&
+      'PushManager' in window
+    ) {
+      try {
+        const reg = await getReadyServiceWorker(5000);
+        if (reg) {
+          const keyRes = await fetch('/api/push/vapid-public-key');
+          if (keyRes.ok) {
+            const { publicKey } = (await keyRes.json()) as { publicKey: string };
+            const appServerKey = urlBase64ToUint8Array(publicKey);
+            let sub = await reg.pushManager.getSubscription();
+            if (!sub) {
+              try {
+                sub = await reg.pushManager.subscribe({
+                  userVisibleOnly: true,
+                  applicationServerKey: appServerKey,
+                });
+              } catch {
+                // Retry once after clearing any stale subscription key
+                const stale = await reg.pushManager.getSubscription();
+                if (stale) await stale.unsubscribe().catch(() => {});
+                sub = await reg.pushManager.subscribe({
+                  userVisibleOnly: true,
+                  applicationServerKey: appServerKey,
+                });
+              }
+            }
+            const subRes = await fetch('/api/push/subscribe', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${idToken}`,
+              },
+              body: JSON.stringify({
+                mode: 'webpush',
+                subscription: sub.toJSON(),
+                lang,
+              }),
+            });
+            if (subRes.ok) {
+              enrolledWebPush = true;
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('Web push registration fell back to in-app alerts:', err);
+      }
+    }
+
+    if (enrolledWebPush) {
+      setPushSubscribed(true);
+      setNotifEnabled(true);
+      return 'webpush';
+    }
+
     try {
-      const reg = await navigator.serviceWorker.ready;
-      const existing = await reg.pushManager.getSubscription();
-      const idToken = await user.getIdToken();
-
-      if (existing) {
-        const endpoint = existing.endpoint;
-        await existing.unsubscribe().catch(() => {});
-        await fetch('/api/push/unsubscribe', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${idToken}`,
-          },
-          body: JSON.stringify({ endpoint }),
-        }).catch(() => {});
-        setPushSubscribed(false);
-        pushToast(t(lang, 'pushDisabledToast'), 'info');
-        return;
-      }
-
-      if (Notification.permission === 'denied') {
-        pushToast(t(lang, 'pushDeniedToast'), 'warning');
-        return;
-      }
-      const perm =
-        Notification.permission === 'granted'
-          ? 'granted'
-          : await Notification.requestPermission();
-      if (perm !== 'granted') {
-        pushToast(t(lang, 'pushDeniedToast'), 'warning');
-        return;
-      }
-
-      const keyRes = await fetch('/api/push/vapid-public-key');
-      if (!keyRes.ok) throw new Error('vapid_key_failed');
-      const { publicKey } = (await keyRes.json()) as { publicKey: string };
-
-      const sub = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(publicKey),
-      });
-
-      const subRes = await fetch('/api/push/subscribe', {
+      await fetch('/api/push/subscribe', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${idToken}`,
         },
         body: JSON.stringify({
-          subscription: sub.toJSON(),
+          mode: 'inapp',
           lang,
         }),
       });
-      if (!subRes.ok) throw new Error('subscribe_failed');
+    } catch {
+      // Keep in-app live alerts active even during transient network drops
+    }
+    setPushSubscribed(false);
+    setNotifEnabled(true);
+    return 'inapp';
+  };
 
-      setPushSubscribed(true);
-      pushToast(t(lang, 'pushEnabledToast'), 'success');
-    } catch (err) {
-      console.error('Push toggle error:', err);
-      pushToast(
-        lang === 'tr'
-          ? 'Bildirim aboneliği başlatılamadı.'
-          : 'Could not enable push alerts.',
-        'warning'
-      );
+  useEffect(() => {
+    let active = true;
+    if (!authUser) {
+      setPushSubscribed(false);
+      return;
+    }
+    const optedOut = localStorage.getItem(`kc27_notif_optout_${authUser.uid}`) === '1';
+    if (optedOut) {
+      setPushSubscribed(false);
+      setNotifEnabled(false);
+      return;
+    }
+    void syncPushEnrollment(authUser, { requestBrowserPerm: false }).then((mode) => {
+      if (active) setPushSubscribed(mode === 'webpush');
+    });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authUser]);
+
+  const handleConfirmWelcomeNotifications = async () => {
+    if ('Notification' in window && Notification.permission === 'default') {
+      await Notification.requestPermission().catch(() => {});
+    }
+    if (!authUser) {
+      setNotifWelcomeModalOpen(false);
+      return;
+    }
+    setPushBusy(true);
+    try {
+      localStorage.removeItem(`kc27_notif_optout_${authUser.uid}`);
+      localStorage.setItem(`kc27_notif_welcome_${authUser.uid}`, '1');
+      notifEnabledRef.current = true;
+      setNotifEnabled(true);
+      const mode = await syncPushEnrollment(authUser, { requestBrowserPerm: false });
+      showImmediateWelcomeNotification(lang);
+      setNotifWelcomeModalOpen(false);
+      if (mode === 'webpush') {
+        pushToast(t(lang, 'pushEnabledToast'), 'success');
+      } else if ('Notification' in window && Notification.permission === 'denied') {
+        pushToast(
+          lang === 'tr'
+            ? 'Canlı uygulama içi bildirimler aktif. Cihaz bildirimleri için tarayıcı ayarlarından izin verebilirsiniz.'
+            : 'In-app live alerts are active. Allow notifications in browser settings for background alerts.',
+          'info'
+        );
+      } else {
+        pushToast(t(lang, 'notifWelcomeNotice'), 'success');
+      }
     } finally {
       setPushBusy(false);
     }
+  };
+
+  const handleMuteNotifications = async () => {
+    if (!authUser) return;
+    setPushBusy(true);
+    try {
+      localStorage.setItem(`kc27_notif_optout_${authUser.uid}`, '1');
+      localStorage.setItem(`kc27_notif_welcome_${authUser.uid}`, '1');
+      notifEnabledRef.current = false;
+      setNotifEnabled(false);
+      setPushSubscribed(false);
+      let endpoint = '';
+      if ('serviceWorker' in navigator && 'PushManager' in window) {
+        const reg = await getReadyServiceWorker(3000);
+        const existing = await reg?.pushManager.getSubscription();
+        if (existing) {
+          endpoint = existing.endpoint;
+          await existing.unsubscribe().catch(() => {});
+        }
+      }
+      const idToken = await authUser.getIdToken();
+      await fetch('/api/push/unsubscribe', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ endpoint, allForUser: true }),
+      }).catch(() => {});
+      setNotifWelcomeModalOpen(false);
+      pushToast(t(lang, 'pushDisabledToast'), 'info');
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleProfileNotifClick = async () => {
+    if (!authUser) {
+      void ensureSignedIn();
+      return;
+    }
+    if (!notifEnabled) {
+      if ('Notification' in window && Notification.permission === 'default') {
+        await Notification.requestPermission().catch(() => {});
+      }
+      setPushBusy(true);
+      try {
+        localStorage.removeItem(`kc27_notif_optout_${authUser.uid}`);
+        notifEnabledRef.current = true;
+        setNotifEnabled(true);
+        const mode = await syncPushEnrollment(authUser, { requestBrowserPerm: false });
+        showImmediateWelcomeNotification(lang);
+        pushToast(
+          mode === 'webpush' ? t(lang, 'pushEnabledToast') : t(lang, 'notifWelcomeNotice'),
+          'success'
+        );
+      } finally {
+        setPushBusy(false);
+      }
+      return;
+    }
+    setNotifWelcomeModalOpen(true);
   };
 
   const sendAdminNotification = async (payload: {
@@ -972,16 +1368,18 @@ export default function App() {
       }),
     });
     if (!res.ok) {
-      throw new Error(`send_notification_failed_${res.status}`);
+      const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errBody.error || `send_notification_failed_${res.status}`);
     }
     const result = (await res.json()) as {
       sentCount?: number;
       totalSubscribers?: number;
+      activeSubscribers?: number;
     };
     pushToast(
       lang === 'tr'
-        ? `Bildirim yayınlandı! (${result.sentCount ?? 0}/${result.totalSubscribers ?? 0} kayıtlı cihaza iletildi)`
-        : `Alert sent! (${result.sentCount ?? 0}/${result.totalSubscribers ?? 0} subscribed devices)`,
+        ? `Bildirim yayınlandı! (${result.activeSubscribers ?? result.totalSubscribers ?? 0} aktif katılımcı, ${result.sentCount ?? 0} arka plan cihaz bildirimi)`
+        : `Notification published! (${result.activeSubscribers ?? result.totalSubscribers ?? 0} active attendees, ${result.sentCount ?? 0} background push devices)`,
       'success'
     );
     return true;
@@ -998,9 +1396,12 @@ export default function App() {
       setNewAnnTitle('');
       setNewAnnBody('');
       setAdminAnnOpen(false);
-    } catch {
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
       pushToast(
-        lang === 'tr' ? 'Bildirim gönderilemedi.' : 'Failed to send notification.',
+        lang === 'tr'
+          ? `Bildirim gönderilemedi${msg ? `: ${msg}` : '.'}`
+          : `Failed to send notification${msg ? `: ${msg}` : '.'}`,
         'warning'
       );
     }
@@ -1025,9 +1426,12 @@ export default function App() {
       setSendNotifBodyTr('');
       setSendNotifBodyEn('');
       setSendNotifModalOpen(false);
-    } catch {
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
       pushToast(
-        lang === 'tr' ? 'Bildirim gönderilemedi.' : 'Failed to send notification.',
+        lang === 'tr'
+          ? `Bildirim gönderilemedi${msg ? `: ${msg}` : '.'}`
+          : `Failed to send notification${msg ? `: ${msg}` : '.'}`,
         'warning'
       );
     } finally {
@@ -1479,7 +1883,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Gmail Sign-In Card or Signed-In Profile & Alerts Bar */}
+      {/* Attendee Sign-In Card or Signed-In Profile & Alerts Bar */}
       {!inAdminView && authReady && (
         !authUser ? (
           <div className="mx-4 mt-3 p-4 rounded-2xl bg-gradient-to-br from-koha-600 to-bosphorus-600 text-white shadow-sm space-y-3">
@@ -1491,14 +1895,25 @@ export default function App() {
                 {t(lang, 'gmailCardDesc')}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => void ensureSignedIn()}
-              className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-stone-50 text-slate-900 font-bold text-xs shadow-sm transition flex items-center justify-center gap-2"
-            >
-              <LogIn className="w-4 h-4 text-koha-600 shrink-0" />
-              <span>{t(lang, 'gmailCardBtn')}</span>
-            </button>
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={authBusy}
+                onClick={() => void handleDirectGoogleSignIn()}
+                className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-stone-50 disabled:opacity-70 text-slate-900 font-bold text-xs shadow-sm transition flex items-center justify-center gap-2"
+              >
+                <LogIn className="w-4 h-4 text-koha-600 shrink-0" />
+                <span>{t(lang, 'gmailCardBtn')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void ensureSignedIn('email-login')}
+                className="w-full py-2 px-4 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 text-white font-bold text-xs transition flex items-center justify-center gap-2"
+              >
+                <Mail className="w-3.5 h-3.5 shrink-0" />
+                <span>{t(lang, 'otherSignInBtn')}</span>
+              </button>
+            </div>
           </div>
         ) : (
           <div className="mx-4 mt-3 px-3.5 py-2.5 rounded-2xl bg-white border border-stone-200 shadow-sm flex items-center justify-between gap-2.5">
@@ -1506,37 +1921,43 @@ export default function App() {
               {authUser.photoURL ? (
                 <img
                   src={authUser.photoURL}
-                  alt={authUser.displayName || authUser.email || ''}
+                  alt={authUser.displayName || badge?.name || authUser.email || ''}
                   className="w-8 h-8 rounded-full object-cover border border-stone-200 shrink-0"
                   referrerPolicy="no-referrer"
                 />
               ) : (
                 <div className="w-8 h-8 rounded-full bg-koha-600 text-white text-xs font-extrabold flex items-center justify-center shrink-0">
-                  {(authUser.displayName || authUser.email || 'K').slice(0, 1).toUpperCase()}
+                  {(authUser.displayName || badge?.name || authUser.email || 'K')
+                    .slice(0, 1)
+                    .toUpperCase()}
                 </div>
               )}
               <div className="min-w-0">
                 <p className="text-xs font-bold text-slate-900 truncate leading-tight">
-                  {authUser.displayName || authUser.email}
+                  {authUser.displayName ||
+                    badge?.name ||
+                    authUser.email ||
+                    (isTr ? 'Katılımcı' : 'Attendee')}
                 </p>
-                {authUser.email && (
-                  <p className="text-[10px] text-slate-500 truncate leading-tight mt-0.5">
-                    {authUser.email}
-                  </p>
-                )}
+                <p className="text-[10px] text-slate-500 truncate leading-tight mt-0.5">
+                  {authUser.email ||
+                    (authUser.isAnonymous
+                      ? badge?.org || (isTr ? 'Misafir Katılımcı' : 'Guest Attendee')
+                      : '')}
+                </p>
               </div>
             </div>
             <button
               type="button"
               disabled={pushBusy}
-              onClick={() => void handleTogglePushSubscription()}
+              onClick={() => void handleProfileNotifClick()}
               className={`shrink-0 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition flex items-center gap-1.5 disabled:opacity-60 ${
-                pushSubscribed
+                notifEnabled
                   ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200'
-                  : 'bg-koha-50 hover:bg-koha-100 text-koha-700 border-koha-200'
+                  : 'bg-stone-100 hover:bg-stone-200 text-slate-600 border-stone-200'
               }`}
             >
-              {pushSubscribed ? (
+              {notifEnabled ? (
                 <Bell className="w-3.5 h-3.5 shrink-0" />
               ) : (
                 <BellOff className="w-3.5 h-3.5 shrink-0" />
@@ -1544,9 +1965,9 @@ export default function App() {
               <span className="whitespace-nowrap">
                 {pushBusy
                   ? t(lang, 'pushWorking')
-                  : pushSubscribed
+                  : notifEnabled
                   ? t(lang, 'pushActiveBtn')
-                  : t(lang, 'enablePushBtn')}
+                  : t(lang, 'notifOffBtn')}
               </span>
             </button>
           </div>
@@ -1917,7 +2338,9 @@ export default function App() {
                         className="px-5 py-2.5 rounded-xl bg-koha-600 hover:bg-koha-700 text-white text-xs font-bold transition inline-flex items-center gap-2"
                       >
                         <LogIn className="w-4 h-4" />
-                        {isTr ? 'Google ile Giriş Yap' : 'Sign in with Google'}
+                        {isTr
+                          ? 'Giriş Yap (Google / E-posta / Misafir)'
+                          : 'Sign In (Google / Email / Guest)'}
                       </button>
                     </div>
                   ) : (
@@ -3310,6 +3733,355 @@ export default function App() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Multi-Method Attendee Sign-In Modal */}
+      {authModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl p-5 space-y-4 max-h-[92vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-2xl bg-koha-50 text-koha-700 flex items-center justify-center shrink-0">
+                  <LogIn className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-900">
+                    {t(lang, 'authModalTitle')}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                    {t(lang, 'authModalSubtitle')}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => completeAuthModal(null)}
+                className="p-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-600 shrink-0"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              disabled={authBusy}
+              onClick={() => void handleDirectGoogleSignIn()}
+              className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white font-bold text-xs shadow-sm transition flex items-center justify-center gap-2"
+            >
+              <LogIn className="w-4 h-4 shrink-0" />
+              <span>{t(lang, 'gmailCardBtn')}</span>
+            </button>
+
+            <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              <span className="h-px flex-1 bg-stone-200" />
+              <span>{isTr ? 'veya Gmail olmadan giriş yapın' : 'or continue without Gmail'}</span>
+              <span className="h-px flex-1 bg-stone-200" />
+            </div>
+
+            <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-stone-100">
+              {(
+                [
+                  { id: 'email-login', label: t(lang, 'authTabEmailLogin') },
+                  { id: 'email-register', label: t(lang, 'authTabEmailRegister') },
+                  { id: 'guest', label: t(lang, 'authTabGuest') },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setAuthModalTab(tab.id);
+                    setAuthError('');
+                  }}
+                  className={`py-2 px-1 rounded-xl text-[11px] font-bold transition ${
+                    authModalTab === tab.id
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {authError && (
+              <div
+                role="alert"
+                className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-semibold leading-snug"
+              >
+                {authError}
+              </div>
+            )}
+
+            {authModalTab === 'email-login' && (
+              <form onSubmit={(e) => void handleEmailAuthSubmit(e)} className="space-y-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    {isTr ? 'E-posta Adresi' : 'Email Address'}
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={authEmail}
+                    onChange={(e) => setAuthEmail(e.target.value)}
+                    placeholder="ad.soyad@kurum.gov.tr"
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs focus:outline-none focus:ring-2 focus:ring-koha-500/30 focus:border-koha-500"
+                  />
+                </div>
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-[11px] font-bold text-slate-700">
+                      {isTr ? 'Şifre' : 'Password'}
+                    </label>
+                    <button
+                      type="button"
+                      disabled={authBusy}
+                      onClick={() => void handlePasswordReset()}
+                      className="text-[11px] font-bold text-koha-600 hover:text-koha-700"
+                    >
+                      {isTr ? 'Şifremi Unuttum' : 'Forgot Password?'}
+                    </button>
+                  </div>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={authPassword}
+                    onChange={(e) => setAuthPassword(e.target.value)}
+                    placeholder="••••••"
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs focus:outline-none focus:ring-2 focus:ring-koha-500/30 focus:border-koha-500"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={authBusy}
+                  className="w-full py-2.5 rounded-xl bg-koha-600 hover:bg-koha-700 disabled:opacity-60 text-white font-bold text-xs transition"
+                >
+                  {authBusy
+                    ? t(lang, 'pushWorking')
+                    : isTr
+                    ? 'E-posta ile Giriş Yap'
+                    : 'Sign In with Email'}
+                </button>
+              </form>
+            )}
+
+            {authModalTab === 'email-register' && (
+              <form onSubmit={(e) => void handleEmailAuthSubmit(e)} className="space-y-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    {isTr ? 'Ad Soyad' : 'Full Name'} *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={120}
+                    value={authName}
+                    onChange={(e) => setAuthName(e.target.value)}
+                    placeholder={isTr ? 'Örn: Ayşe Yılmaz' : 'e.g. Jane Doe'}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs focus:outline-none focus:ring-2 focus:ring-koha-500/30 focus:border-koha-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    {isTr ? 'Kurum / Kütüphane (opsiyonel)' : 'Organization / Library (optional)'}
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={160}
+                    value={authOrg}
+                    onChange={(e) => setAuthOrg(e.target.value)}
+                    placeholder={isTr ? 'Örn: Rami Kütüphanesi' : 'e.g. Rami Library'}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs focus:outline-none focus:ring-2 focus:ring-koha-500/30 focus:border-koha-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    {isTr ? 'E-posta Adresi' : 'Email Address'} *
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={authEmail}
+                    onChange={(e) => setAuthEmail(e.target.value)}
+                    placeholder="ad.soyad@kurum.gov.tr"
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs focus:outline-none focus:ring-2 focus:ring-koha-500/30 focus:border-koha-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    {isTr ? 'Şifre (en az 6 karakter)' : 'Password (min 6 characters)'} *
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={authPassword}
+                    onChange={(e) => setAuthPassword(e.target.value)}
+                    placeholder="••••••"
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs focus:outline-none focus:ring-2 focus:ring-koha-500/30 focus:border-koha-500"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={authBusy}
+                  className="w-full py-2.5 rounded-xl bg-koha-600 hover:bg-koha-700 disabled:opacity-60 text-white font-bold text-xs transition"
+                >
+                  {authBusy
+                    ? t(lang, 'pushWorking')
+                    : isTr
+                    ? 'Hesap Oluştur & Giriş Yap'
+                    : 'Create Account & Sign In'}
+                </button>
+              </form>
+            )}
+
+            {authModalTab === 'guest' && (
+              <form onSubmit={(e) => void handleGuestAuthSubmit(e)} className="space-y-3">
+                <p className="text-[11px] text-slate-600 leading-relaxed bg-stone-50 border border-stone-200 rounded-xl p-2.5">
+                  {isTr
+                    ? 'E-posta adresi gerekmeden dijital QR yaka kartınızı oluşturabilir, programınızı kaydedebilir ve bildirimleri alabilirsiniz.'
+                    : 'Create your digital QR badge, save your schedule, and receive conference alerts without needing an email address.'}
+                </p>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    {isTr ? 'Ad Soyad' : 'Full Name'} *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={120}
+                    value={authName}
+                    onChange={(e) => setAuthName(e.target.value)}
+                    placeholder={isTr ? 'Örn: Mehmet Demir' : 'e.g. Alex Taylor'}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs focus:outline-none focus:ring-2 focus:ring-koha-500/30 focus:border-koha-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    {isTr ? 'Kurum / Kütüphane (opsiyonel)' : 'Organization / Library (optional)'}
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={160}
+                    value={authOrg}
+                    onChange={(e) => setAuthOrg(e.target.value)}
+                    placeholder={isTr ? 'Örn: Üniversite Kütüphanesi' : 'e.g. City Library'}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs focus:outline-none focus:ring-2 focus:ring-koha-500/30 focus:border-koha-500"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={authBusy}
+                  className="w-full py-2.5 rounded-xl bg-bosphorus-600 hover:bg-bosphorus-700 disabled:opacity-60 text-white font-bold text-xs transition"
+                >
+                  {authBusy
+                    ? t(lang, 'pushWorking')
+                    : isTr
+                    ? 'Misafir Olarak Devam Et'
+                    : 'Continue as Guest'}
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Default-ON Welcome Notification Popup */}
+      {authUser && notifWelcomeModalOpen && (
+        <div className="fixed inset-0 z-[55] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white w-full max-w-sm rounded-3xl shadow-2xl p-6 space-y-4 text-center">
+            <div className="flex flex-col items-center gap-2">
+              <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center shadow-sm">
+                <BellRing className="w-7 h-7" />
+              </div>
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold uppercase tracking-wider">
+                {!notifEnabled
+                  ? t(lang, 'notifOffBtn')
+                  : pushSubscribed
+                  ? isTr
+                    ? 'Cihaz Bildirimi: Açık'
+                    : 'Device Alerts: On'
+                  : isTr
+                  ? 'Varsayılan: Açık'
+                  : 'Default: On'}
+              </span>
+            </div>
+
+            <div className="space-y-2">
+              <h3 className="text-base font-extrabold text-slate-900">
+                {t(lang, 'notifWelcomeTitle')}
+              </h3>
+              <div className="p-3.5 rounded-2xl bg-koha-50 border border-koha-200 text-koha-900 text-xs font-bold leading-relaxed">
+                {t(lang, 'notifWelcomeNotice')}
+              </div>
+              <p className="text-[11px] text-slate-600 leading-relaxed">
+                {t(lang, 'notifWelcomeSub')}
+              </p>
+              {typeof navigator !== 'undefined' &&
+                /iPhone|iPad|iPod/i.test(navigator.userAgent) &&
+                !('PushManager' in window) && (
+                  <p className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-2 leading-snug">
+                    {isTr
+                      ? 'iPhone / iPad cihazlarda arka plan bildirimleri için Safari Paylaş → "Ana Ekrana Ekle" seçeneğiyle uygulamayı kurmanız yeterlidir.'
+                      : 'On iPhone / iPad, add the app to your Home Screen via Safari Share for background alerts.'}
+                  </p>
+                )}
+            </div>
+
+            <div className="space-y-2 pt-1">
+              <button
+                type="button"
+                disabled={pushBusy}
+                onClick={() => void handleConfirmWelcomeNotifications()}
+                className="w-full py-2.5 px-4 rounded-xl bg-koha-600 hover:bg-koha-700 disabled:opacity-60 text-white font-bold text-xs shadow-sm transition flex items-center justify-center gap-2"
+              >
+                <Bell className="w-4 h-4 shrink-0" />
+                <span>
+                  {pushBusy
+                    ? t(lang, 'pushWorking')
+                    : 'Notification' in window && Notification.permission === 'granted'
+                    ? t(lang, 'notifWelcomeKeepOnBtn')
+                    : t(lang, 'notifWelcomeConfirmBtn')}
+                </span>
+              </button>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={pushBusy}
+                  onClick={() => {
+                    showImmediateWelcomeNotification(lang);
+                    pushToast(t(lang, 'notifWelcomeNotice'), 'success');
+                  }}
+                  className="py-2 px-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-700 font-bold text-[11px] transition"
+                >
+                  {t(lang, 'notifTestSendBtn')}
+                </button>
+                <button
+                  type="button"
+                  disabled={pushBusy}
+                  onClick={() => void handleMuteNotifications()}
+                  className="py-2 px-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[11px] transition"
+                >
+                  {t(lang, 'notifMuteBtn')}
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  localStorage.setItem(`kc27_notif_welcome_${authUser.uid}`, '1');
+                  setNotifWelcomeModalOpen(false);
+                }}
+                className="text-[11px] font-semibold text-slate-400 hover:text-slate-600 pt-1"
+              >
+                {isTr ? 'Şimdilik Kapat' : 'Close for now'}
+              </button>
+            </div>
           </div>
         </div>
       )}
