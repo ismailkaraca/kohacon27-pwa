@@ -20,12 +20,12 @@
 }
 .map-zone.active-zone rect,
 .map-zone.active-zone polygon {
-  stroke: #2e7d32;
+  stroke: #e00000;
   stroke-width: 3.5;
-  fill: #d7ecd9;
+  fill: #fee2e2;
 }
 .map-zone.active-zone text {
-  fill: #1b5e20;
+  fill: #991b1b;
   font-weight: 700;
 }
 
@@ -70,17 +70,17 @@ html.dark body { background-color: #0b1120; color: #e2e8f0; }
 .dark .hover\:text-slate-600:hover { color: #e2e8f0; }
 .dark .text-koha-700,
 .dark .text-koha-600,
-.dark .hover\:text-koha-700:hover { color: #6fcf75; }
+.dark .hover\:text-koha-700:hover { color: #f87171; }
 .dark .text-bosphorus-700,
-.dark .text-bosphorus-600 { color: #5eead4; }
-.dark .bg-koha-50 { background-color: rgba(76, 175, 80, 0.14); }
-.dark .bg-koha-100 { background-color: rgba(76, 175, 80, 0.22); }
-.dark .bg-bosphorus-50 { background-color: rgba(45, 212, 191, 0.12); }
-.dark .bg-bosphorus-100 { background-color: rgba(45, 212, 191, 0.2); }
+.dark .text-bosphorus-600 { color: #fda4af; }
+.dark .bg-koha-50 { background-color: rgba(224, 0, 0, 0.14); }
+.dark .bg-koha-100 { background-color: rgba(224, 0, 0, 0.22); }
+.dark .bg-bosphorus-50 { background-color: rgba(190, 18, 60, 0.14); }
+.dark .bg-bosphorus-100 { background-color: rgba(190, 18, 60, 0.22); }
 .dark .border-koha-100,
 .dark .border-koha-200,
-.dark .border-bosphorus-100 { border-color: rgba(111, 207, 117, 0.28); }
-.dark .text-koha-900 { color: #bfe9c2; }
+.dark .border-bosphorus-100 { border-color: rgba(248, 113, 113, 0.32); }
+.dark .text-koha-900 { color: #fecaca; }
 .dark .bg-amber-50,
 .dark .bg-amber-50\/30,
 .dark .bg-amber-50\/40 { background-color: rgba(245, 158, 11, 0.12); }
@@ -113,6 +113,6 @@ html.dark body { background-color: #0b1120; color: #e2e8f0; }
 .dark input::placeholder, .dark textarea::placeholder { color: #64748b; }
 .dark .bg-slate-900\/60 { background-color: rgba(2, 6, 23, 0.75); }
 .dark .ring-white { --tw-ring-color: #111a2e; }
-.dark .map-zone.active-zone rect, .dark .map-zone.active-zone polygon { fill: #1f3d28; }
-.dark .map-zone.active-zone text { fill: #bfe9c2; }
+.dark .map-zone.active-zone rect, .dark .map-zone.active-zone polygon { fill: #4c1118; }
+.dark .map-zone.active-zone text { fill: #fecaca; }
 .dark svg .map-label { fill: #cbd5e1; }

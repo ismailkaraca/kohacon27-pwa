@@ -1,8 +1,10 @@
-const CACHE_NAME = 'kohacon27-shell-v8';
+const CACHE_NAME = 'kohacon27-shell-v9';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
+  '/kohacon27-header-logo.png',
+  '/kohacon27-header-logo-dark.png',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
 ];

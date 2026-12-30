@@ -7,7 +7,7 @@
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#F8F7F4",
-  "theme_color": "#2E7D32",
+  "theme_color": "#E00000",
   "lang": "tr",
   "categories": ["education", "events", "productivity"],
   "icons": [

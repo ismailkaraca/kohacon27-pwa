@@ -418,7 +418,7 @@ export default function App() {
       document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
       document
         .querySelector('meta[name="theme-color"]')
-        ?.setAttribute('content', dark ? '#0b1120' : '#2E7D32');
+        ?.setAttribute('content', dark ? '#0b1120' : '#E00000');
     };
     apply();
     try {
@@ -2066,23 +2066,20 @@ export default function App() {
             }}
             className="flex items-center gap-2.5 min-w-0 text-left shrink-0"
           >
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-koha-600 to-bosphorus-600 text-white flex flex-col items-center justify-center font-extrabold leading-none shadow-sm shrink-0">
-              <span className="text-[10px] tracking-tighter opacity-90">KC</span>
-              <span className="text-xs -mt-0.5">27</span>
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <h1 className="text-sm md:text-base font-extrabold tracking-tight text-slate-900 truncate">
-                  KohaCon27
-                </h1>
-                <span className="px-1.5 py-0.5 rounded-md bg-koha-50 text-koha-700 text-[9px] font-bold uppercase tracking-wider shrink-0">
-                  İstanbul
-                </span>
-              </div>
-              <p className="text-[11px] font-medium text-slate-500 truncate max-w-[160px] sm:max-w-none">
-                {t(lang, 'subtitle')}
-              </p>
-            </div>
+            <img
+              src="/kohacon27-header-logo.png"
+              alt="KohaCon27 İstanbul"
+              className="h-9 sm:h-11 w-auto object-contain block dark:hidden shrink-0"
+            />
+            <img
+              src="/kohacon27-header-logo-dark.png"
+              alt="KohaCon27 İstanbul"
+              className="h-9 sm:h-11 w-auto object-contain hidden dark:block shrink-0"
+            />
+            <h1 className="sr-only">KohaCon27 İstanbul</h1>
+            <p className="hidden xl:block text-[11px] font-medium text-slate-500 border-l border-stone-200 pl-2.5 truncate">
+              {t(lang, 'subtitle')}
+            </p>
           </button>
 
           {/* Desktop Center Navigation */}
@@ -3356,8 +3353,8 @@ export default function App() {
                         width="192"
                         height="148"
                         rx="14"
-                        fill="#eef7ef"
-                        stroke="#4CAF50"
+                        fill="#fef2f2"
+                        stroke="#ef4444"
                         strokeWidth="2"
                         strokeDasharray="5,3"
                       />
@@ -3367,11 +3364,11 @@ export default function App() {
                         textAnchor="middle"
                         fontSize="13"
                         fontWeight="700"
-                        fill="#1B5E20"
+                        fill="#991b1b"
                       >
                         Rami Orta Avlu
                       </text>
-                      <text x="200" y="158" textAnchor="middle" fontSize="10" fill="#2E7D32">
+                      <text x="200" y="158" textAnchor="middle" fontSize="10" fill="#e00000">
                         Central Courtyard
                       </text>
                     </g>
@@ -4437,15 +4434,15 @@ export default function App() {
             {/* Desktop Left Branded Panel */}
             <div className="hidden md:flex md:col-span-5 bg-gradient-to-br from-koha-700 via-koha-600 to-bosphorus-700 text-white p-6 flex-col justify-between">
               <div className="space-y-4">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/25 flex flex-col items-center justify-center font-extrabold leading-none shrink-0">
-                    <span className="text-[10px] tracking-tighter opacity-90">KC</span>
-                    <span className="text-xs -mt-0.5">27</span>
+                <div className="space-y-2">
+                  <div className="bg-white/95 rounded-2xl px-3 py-2 shadow-sm w-fit">
+                    <img
+                      src="/kohacon27-header-logo.png"
+                      alt="KohaCon27 İstanbul"
+                      className="h-11 w-auto object-contain"
+                    />
                   </div>
-                  <div>
-                    <p className="text-base font-extrabold leading-tight">KohaCon27 İstanbul</p>
-                    <p className="text-[11px] text-white/80">{t(lang, 'subtitle')}</p>
-                  </div>
+                  <p className="text-[11px] text-white/85">{t(lang, 'subtitle')}</p>
                 </div>
 
                 <div className="space-y-3 pt-2">
