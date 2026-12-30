@@ -445,10 +445,15 @@ export default function App() {
     const onStandaloneChange = () => setIsStandalone(detectStandalone());
     standaloneMq?.addEventListener?.('change', onStandaloneChange);
 
-    // First open: immediately recommend installing the app (once per session)
+    // First open: immediately recommend installing the app (once per session), except in Kiosk/TV mode
     let installTimer: number | undefined;
     try {
-      if (!detectStandalone() && sessionStorage.getItem('kc27_install_prompted') !== '1') {
+      const isKioskUrl = new URLSearchParams(window.location.search).get('kiosk') === '1';
+      if (
+        !isKioskUrl &&
+        !detectStandalone() &&
+        sessionStorage.getItem('kc27_install_prompted') !== '1'
+      ) {
         sessionStorage.setItem('kc27_install_prompted', '1');
         installTimer = window.setTimeout(() => setPwaModalOpen(true), 700);
       }
@@ -5541,7 +5546,6 @@ export default function App() {
         <KioskView
           sessions={sessions}
           speakers={speakers}
-          lang={lang}
           onExit={() => setKioskMode(false)}
         />
       )}
