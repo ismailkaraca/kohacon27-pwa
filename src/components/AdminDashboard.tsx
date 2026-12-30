@@ -39,6 +39,7 @@ import {
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { DAYS, HALLS } from '../data/seedData';
 import { QrCameraScanner } from './QrCameraScanner';
+import { AdminCommunityTab } from './AdminCommunityTab';
 import type {
   AnnouncementItem,
   AttendeeBadge,
@@ -59,7 +60,8 @@ type AdminSection =
   | 'attendees'
   | 'qa'
   | 'announcements'
-  | 'venues';
+  | 'venues'
+  | 'community';
 
 interface AdminOverviewData {
   totalFavorites: number;
@@ -1203,6 +1205,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { id: 'qa', label: isTr ? 'Soru-Cevap' : 'Q&A Queue', icon: <MessageSquare className="w-4 h-4" />, badge: pendingQuestionsCount || undefined },
     { id: 'announcements', label: isTr ? 'Duyurular' : 'Announcements', icon: <Bell className="w-4 h-4" />, badge: announcements.length },
     { id: 'venues', label: isTr ? 'Mekan & Kroki' : 'Venues', icon: <MapPin className="w-4 h-4" />, badge: venues.length },
+    { id: 'community', label: isTr ? 'Sponsorlar & Galeri' : 'Sponsors & Gallery', icon: <Package className="w-4 h-4" /> },
   ];
 
   return (
@@ -2770,6 +2773,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             ))}
           </div>
         </div>
+      )}
+
+      {/* 8. SPONSORS & PHOTO WALL */}
+      {section === 'community' && (
+        <AdminCommunityTab lang={lang} getToken={getToken} onNotify={onNotify} />
       )}
 
       {/* 7. VENUES EDITOR */}

@@ -1,8 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import { Clock, MapPin, MessageSquarePlus, Moon, Radio, Smartphone, Sun, X } from 'lucide-react';
+import { Clock, MapPin, MessageSquarePlus, Moon, Pause, Play, Radio, Smartphone, Sun, X } from 'lucide-react';
 import type { SessionItem, SpeakerItem } from '../types';
 import { HALLS } from '../data/seedData';
+
+const CYCLE_HALL_IDS = HALLS.filter((h) => h.id !== 'ALL').map((h) => h.id);
+const CYCLE_SECONDS = 15;
 
 interface KioskViewProps {
   sessions: SessionItem[];
@@ -12,6 +15,14 @@ interface KioskViewProps {
 
 export const KioskView: React.FC<KioskViewProps> = ({ sessions, speakers, onExit }) => {
   const [selectedHall, setSelectedHall] = useState<string>('ALL');
+  const [autoCycle, setAutoCycle] = useState<boolean>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('cycle') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [cycleTick, setCycleTick] = useState<number>(0);
   const [nowTime, setNowTime] = useState<string>('');
   const [nowDate, setNowDate] = useState<string>('');
   const [kioskDark, setKioskDark] = useState<boolean>(() => {
@@ -38,6 +49,29 @@ export const KioskView: React.FC<KioskViewProps> = ({ sessions, speakers, onExit
       return next;
     });
   };
+
+  useEffect(() => {
+    if (!autoCycle || CYCLE_HALL_IDS.length === 0) {
+      setCycleTick(0);
+      return;
+    }
+    if (!CYCLE_HALL_IDS.includes(selectedHall)) {
+      setSelectedHall(CYCLE_HALL_IDS[0]);
+    }
+    const timer = window.setInterval(() => {
+      setCycleTick((prev) => {
+        if (prev + 1 >= CYCLE_SECONDS) {
+          setSelectedHall((cur) => {
+            const idx = CYCLE_HALL_IDS.indexOf(cur);
+            return CYCLE_HALL_IDS[(idx + 1) % CYCLE_HALL_IDS.length];
+          });
+          return 0;
+        }
+        return prev + 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [autoCycle, selectedHall]);
 
   useEffect(() => {
     const tick = () => {
@@ -130,6 +164,14 @@ export const KioskView: React.FC<KioskViewProps> = ({ sessions, speakers, onExit
         kioskDark ? 'bg-slate-950 text-white' : 'bg-stone-100 text-slate-900'
       }`}
     >
+      {autoCycle && (
+        <div className="fixed top-0 left-0 right-0 h-1.5 bg-koha-600/20 z-[95]">
+          <div
+            className="h-full bg-koha-600 transition-all duration-1000 ease-linear"
+            style={{ width: `${Math.min(100, ((cycleTick + 1) / CYCLE_SECONDS) * 100)}%` }}
+          />
+        </div>
+      )}
       {/* Top Bar */}
       <div
         className={`flex flex-wrap items-center justify-between gap-4 border-b pb-5 ${
@@ -159,7 +201,10 @@ export const KioskView: React.FC<KioskViewProps> = ({ sessions, speakers, onExit
         <div className="flex items-center gap-2.5 sm:gap-3">
           <select
             value={selectedHall}
-            onChange={(e) => setSelectedHall(e.target.value)}
+            onChange={(e) => {
+              setSelectedHall(e.target.value);
+              setCycleTick(0);
+            }}
             className={`px-4 py-2 rounded-xl border text-sm font-bold ${
               kioskDark
                 ? 'bg-slate-900 border-slate-700 text-white'
@@ -172,6 +217,24 @@ export const KioskView: React.FC<KioskViewProps> = ({ sessions, speakers, onExit
               </option>
             ))}
           </select>
+
+          <button
+            type="button"
+            onClick={() => setAutoCycle((v) => !v)}
+            className={`px-3.5 py-2 rounded-xl border text-sm font-bold flex items-center gap-1.5 transition ${
+              autoCycle
+                ? 'bg-koha-600 text-white border-koha-600'
+                : kioskDark
+                ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-600'
+                : 'bg-white hover:bg-stone-200 text-slate-800 border-stone-300'
+            }`}
+            title="15 sn Otomatik Salon Döngüsü / 15s Auto Cycle"
+          >
+            {autoCycle ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+            <span className="hidden sm:inline">
+              {autoCycle ? `15sn (${CYCLE_SECONDS - cycleTick})` : 'Oto Döngü'}
+            </span>
+          </button>
 
           <button
             type="button"

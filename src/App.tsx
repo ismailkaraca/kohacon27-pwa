@@ -103,6 +103,7 @@ import { AdminDashboard } from './components/AdminDashboard';
 import { VCardSection } from './components/VCardSection';
 import { CertificateModal } from './components/CertificateModal';
 import { KioskView } from './components/KioskView';
+import { PhotoWallSection, SponsorsSection } from './components/CommunityExtras';
 import { downloadSessionsIcs, getGoogleCalendarUrl } from './utils/calendar';
 import {
   findConflictingSessionIds,
@@ -4011,6 +4012,16 @@ export default function App() {
                     </div>
                   </div>
                 </div>
+
+                <SponsorsSection lang={lang} />
+
+                <PhotoWallSection
+                  lang={lang}
+                  authUser={authUser}
+                  authorNameDefault={badge?.name || authUser?.displayName || ''}
+                  ensureSignedIn={() => ensureSignedIn()}
+                  onNotify={pushToast}
+                />
               </section>
             )}
 

@@ -786,7 +786,7 @@ async function ensureExpandedSchedule() {
 }
 
 const app = express();
-app.use(express.json());
+app.use(express.json({ limit: '1mb' }));
 
 let bootstrapCache = null;
 let bootstrapCachedAt = 0;
@@ -1746,6 +1746,238 @@ app.post('/api/admin/badges/import', async (req, res) => {
   } catch (err) {
     console.error('Bulk badge import error:', err);
     return res.status(503).json({ error: 'Unable to import attendees right now.' });
+  }
+});
+
+// ---------------------------
+// Sponsors & Supporters
+// ---------------------------
+const SEED_SPONSORS = [
+  {
+    id: 'sp-kygm',
+    name: 'Kültür ve Turizm Bakanlığı — KYGM',
+    tier: 'host',
+    website: 'https://kohacon27.ktb.gov.tr/',
+    logoUrl: '',
+    descTr: 'KohaCon27 İstanbul resmi ev sahibi kurumu.',
+    descEn: 'Official host institution of KohaCon27 İstanbul.',
+  },
+  {
+    id: 'sp-rami',
+    name: 'Rami Kütüphanesi',
+    tier: 'host',
+    website: 'https://ramikutuphanesi.gov.tr/',
+    logoUrl: '',
+    descTr: 'Konferans ve Hackfest ev sahibi mekanı.',
+    descEn: 'Official venue hosting the conference and Hackfest.',
+  },
+  {
+    id: 'sp-koha',
+    name: 'Koha Community',
+    tier: 'community',
+    website: 'https://koha-community.org/',
+    logoUrl: '',
+    descTr: 'Dünyanın ilk açık kaynak kütüphane otomasyon topluluğu.',
+    descEn: 'The global open-source integrated library system community.',
+  },
+  {
+    id: 'sp-open',
+    name: 'Açık Kaynak Destekçileri',
+    tier: 'gold',
+    website: 'https://kohacon27.ktb.gov.tr/',
+    logoUrl: '',
+    descTr: 'Bu alanda Altın / Gümüş sponsor olarak yer almak için organizasyonla iletişime geçebilirsiniz.',
+    descEn: 'Contact the organizing committee to become a Gold or Silver sponsor.',
+  },
+];
+
+let sponsorsCache = null;
+let sponsorsCachedAt = 0;
+
+function invalidateSponsorsCache() {
+  sponsorsCache = null;
+  sponsorsCachedAt = 0;
+}
+
+app.get('/api/public/sponsors', async (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const now = Date.now();
+  if (sponsorsCache && now - sponsorsCachedAt < 60_000) {
+    return res.json({ sponsors: sponsorsCache });
+  }
+  try {
+    let snap = await db.collection('_sponsors').get();
+    if (snap.empty) {
+      const batch = db.batch();
+      for (const sp of SEED_SPONSORS) {
+        batch.set(db.collection('_sponsors').doc(sp.id), sp);
+      }
+      await batch.commit();
+      snap = await db.collection('_sponsors').get();
+    }
+    const order = { host: 0, gold: 1, silver: 2, community: 3 };
+    const list = snap.docs
+      .map(serializeDoc)
+      .sort((a, b) => (order[a.tier] ?? 9) - (order[b.tier] ?? 9) || String(a.name).localeCompare(String(b.name)));
+    sponsorsCache = list;
+    sponsorsCachedAt = now;
+    return res.json({ sponsors: list });
+  } catch (err) {
+    console.error('Sponsors fetch error:', err);
+    return res.status(503).json({ error: 'Unable to load sponsors right now.' });
+  }
+});
+
+app.post('/api/admin/sponsors/save', async (req, res) => {
+  const admin = await verifyAdminRequest(req, res);
+  if (!admin) return;
+  const name = String(req.body?.name || '').trim().slice(0, 140);
+  if (!name) return res.status(400).json({ error: 'Sponsor name is required.' });
+  const ALLOWED_TIERS = new Set(['host', 'gold', 'silver', 'community']);
+  const tier = ALLOWED_TIERS.has(String(req.body?.tier || '')) ? String(req.body.tier) : 'community';
+  const rawId = String(req.body?.id || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  const id = rawId && rawId.length <= 60 ? rawId : `sp-${crypto.randomBytes(4).toString('hex')}`;
+  const cleanUrl = (u) => {
+    const s = String(u || '').trim().slice(0, 400);
+    if (!s) return '';
+    return /^https?:\/\//i.test(s) ? s : `https://${s}`;
+  };
+  const payload = {
+    id,
+    name,
+    tier,
+    website: cleanUrl(req.body?.website),
+    logoUrl: cleanUrl(req.body?.logoUrl),
+    descTr: String(req.body?.descTr || '').trim().slice(0, 300),
+    descEn: (String(req.body?.descEn || '').trim() || String(req.body?.descTr || '').trim()).slice(0, 300),
+  };
+  try {
+    await db.collection('_sponsors').doc(id).set(payload);
+    invalidateSponsorsCache();
+    return res.json({ ok: true, sponsor: payload });
+  } catch (err) {
+    console.error('Sponsor save error:', err);
+    return res.status(503).json({ error: 'Unable to save sponsor right now.' });
+  }
+});
+
+app.post('/api/admin/sponsors/delete', async (req, res) => {
+  const admin = await verifyAdminRequest(req, res);
+  if (!admin) return;
+  const id = String(req.body?.id || '').trim();
+  if (!/^[a-zA-Z0-9_-]{1,60}$/.test(id)) {
+    return res.status(400).json({ error: 'Valid sponsor ID required.' });
+  }
+  try {
+    await db.collection('_sponsors').doc(id).delete();
+    invalidateSponsorsCache();
+    return res.json({ ok: true, id });
+  } catch (err) {
+    console.error('Sponsor delete error:', err);
+    return res.status(503).json({ error: 'Unable to delete sponsor right now.' });
+  }
+});
+
+// ---------------------------
+// Conference Photo / Memory Wall
+// ---------------------------
+let photosCache = null;
+let photosCachedAt = 0;
+
+function invalidatePhotosCache() {
+  photosCache = null;
+  photosCachedAt = 0;
+}
+
+app.get('/api/public/photos', async (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const now = Date.now();
+  if (photosCache && now - photosCachedAt < 30_000) {
+    return res.json({ photos: photosCache });
+  }
+  try {
+    const snap = await db.collection('_photo_wall').where('approved', '==', true).get();
+    const list = snap.docs
+      .map(serializeDoc)
+      .map(({ uid: _omit, ...rest }) => rest)
+      .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
+      .slice(0, 60);
+    photosCache = list;
+    photosCachedAt = now;
+    return res.json({ photos: list });
+  } catch (err) {
+    console.error('Photos fetch error:', err);
+    return res.status(503).json({ error: 'Unable to load photos right now.' });
+  }
+});
+
+app.post('/api/photos/submit', async (req, res) => {
+  const user = await verifyUserRequest(req, res);
+  if (!user) return;
+  const imageData = String(req.body?.imageData || '').trim();
+  const isDataImg = /^data:image\/(jpeg|jpg|png|webp);base64,/i.test(imageData);
+  const isHttpsImg = /^https:\/\/.+/i.test(imageData) && imageData.length <= 500;
+  if ((!isDataImg && !isHttpsImg) || imageData.length > 450_000) {
+    return res.status(400).json({ error: 'Valid compressed image (max ~350KB) required.' });
+  }
+  const caption = String(req.body?.caption || '').trim().slice(0, 200);
+  const authorName = String(req.body?.authorName || user.name || 'KohaCon27 Guest').trim().slice(0, 80);
+  const isAdminUser =
+    ['ismail.krc@gmail.com', 'm.eneskale@gmail.com'].includes(String(user.email || '').toLowerCase()) &&
+    user.email_verified === true;
+  try {
+    const ref = await db.collection('_photo_wall').add({
+      uid: user.uid,
+      authorName,
+      caption,
+      imageData,
+      approved: isAdminUser,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+    if (isAdminUser) invalidatePhotosCache();
+    return res.status(201).json({ ok: true, id: ref.id, approved: isAdminUser });
+  } catch (err) {
+    console.error('Photo submit error:', err);
+    return res.status(503).json({ error: 'Unable to upload photo right now.' });
+  }
+});
+
+app.get('/api/admin/photos', async (req, res) => {
+  const admin = await verifyAdminRequest(req, res);
+  if (!admin) return;
+  try {
+    const snap = await db.collection('_photo_wall').get();
+    const list = snap.docs
+      .map(serializeDoc)
+      .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+    res.set('Cache-Control', 'no-store');
+    return res.json({ photos: list });
+  } catch (err) {
+    console.error('Admin photos fetch error:', err);
+    return res.status(503).json({ error: 'Unable to load photos right now.' });
+  }
+});
+
+app.post('/api/admin/photos/moderate', async (req, res) => {
+  const admin = await verifyAdminRequest(req, res);
+  if (!admin) return;
+  const id = String(req.body?.id || '').trim();
+  const action = String(req.body?.action || '').trim();
+  if (!id || id.includes('/') || !['approve', 'unapprove', 'delete'].includes(action)) {
+    return res.status(400).json({ error: 'Valid photo id and action required.' });
+  }
+  try {
+    const ref = db.collection('_photo_wall').doc(id);
+    if (action === 'delete') {
+      await ref.delete();
+    } else {
+      await ref.update({ approved: action === 'approve' });
+    }
+    invalidatePhotosCache();
+    return res.json({ ok: true, id, action });
+  } catch (err) {
+    console.error('Photo moderate error:', err);
+    return res.status(503).json({ error: 'Unable to moderate photo right now.' });
   }
 });
 
