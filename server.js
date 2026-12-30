@@ -1207,6 +1207,193 @@ app.get('/api/admin/attendee-activity', async (req, res) => {
   }
 });
 
+// Optional vCard Business Card Profile (per user, opt-in privacy)
+app.get('/api/badge/vcard', async (req, res) => {
+  const user = await verifyUserRequest(req, res);
+  if (!user) return;
+  try {
+    const snap = await db.collection('_vcard_profiles').doc(user.uid).get();
+    res.set('Cache-Control', 'no-store');
+    return res.json({ vcard: snap.exists ? snap.data() : null });
+  } catch (err) {
+    console.error('vCard load error:', err);
+    return res.status(503).json({ error: 'Unable to load vCard right now.' });
+  }
+});
+
+app.post('/api/badge/vcard', async (req, res) => {
+  const user = await verifyUserRequest(req, res);
+  if (!user) return;
+  const clean = (v, max = 160) => String(v || '').trim().slice(0, max);
+  const sanitizeUrl = (u) => {
+    const s = clean(u, 240);
+    if (!s) return '';
+    return /^https?:\/\//i.test(s) ? s : `https://${s}`;
+  };
+  const payload = {
+    title: clean(req.body?.title, 120),
+    phone: clean(req.body?.phone, 40),
+    email: clean(req.body?.email, 160),
+    website: sanitizeUrl(req.body?.website),
+    sharePhone: Boolean(req.body?.sharePhone),
+    shareEmail: Boolean(req.body?.shareEmail),
+    shareWebsite: Boolean(req.body?.shareWebsite),
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+  try {
+    await db.collection('_vcard_profiles').doc(user.uid).set(payload);
+    return res.json({ ok: true, vcard: { ...payload, updatedAt: Date.now() } });
+  } catch (err) {
+    console.error('vCard save error:', err);
+    return res.status(503).json({ error: 'Unable to save vCard right now.' });
+  }
+});
+
+// Admin Ratings & Comments Summary
+app.get('/api/admin/ratings', async (req, res) => {
+  const admin = await verifyAdminRequest(req, res);
+  if (!admin) return;
+  try {
+    const snap = await db.collection('_session_ratings').get();
+    const bySession = {};
+    const items = [];
+    for (const d of snap.docs) {
+      const data = d.data() || {};
+      const sessionId = String(data.sessionId || '');
+      const score = Number(data.score || 0);
+      const comment = String(data.comment || '').trim();
+      const updatedAt =
+        data.updatedAt && typeof data.updatedAt.toMillis === 'function'
+          ? data.updatedAt.toMillis()
+          : null;
+      if (!sessionId || score < 1 || score > 5) continue;
+      if (!bySession[sessionId]) bySession[sessionId] = { sum: 0, count: 0, comments: 0 };
+      bySession[sessionId].sum += score;
+      bySession[sessionId].count += 1;
+      if (comment) bySession[sessionId].comments += 1;
+      items.push({ id: d.id, sessionId, score, comment, updatedAt });
+    }
+    const summary = {};
+    for (const [sid, v] of Object.entries(bySession)) {
+      summary[sid] = {
+        avg: Math.round((v.sum / v.count) * 10) / 10,
+        count: v.count,
+        comments: v.comments,
+      };
+    }
+    items.sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0));
+    res.set('Cache-Control', 'no-store');
+    return res.json({ summary, items });
+  } catch (err) {
+    console.error('Admin ratings error:', err);
+    return res.status(503).json({ error: 'Unable to load ratings right now.' });
+  }
+});
+
+// Admin Bulk Session Import (from parsed CSV rows)
+app.post('/api/admin/sessions/import', async (req, res) => {
+  const admin = await verifyAdminRequest(req, res);
+  if (!admin) return;
+  const rows = Array.isArray(req.body?.rows) ? req.body.rows.slice(0, 100) : [];
+  if (rows.length === 0) {
+    return res.status(400).json({ error: 'No rows provided.' });
+  }
+  try {
+    const batch = db.batch();
+    let count = 0;
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i] || {};
+      const titleTr = String(r.titleTr || r.title || '').trim().slice(0, 240);
+      if (!titleTr) continue;
+      const titleEn = (String(r.titleEn || '').trim() || titleTr).slice(0, 240);
+      const rawId = String(r.id || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, '-');
+      const id = rawId && rawId.length <= 60 ? rawId : `ses-imp-${Date.now()}-${i}`;
+      const dayNum = Math.min(5, Math.max(1, Number(r.day) || 1));
+      const payload = {
+        id,
+        day: dayNum,
+        time: String(r.time || '10:00 – 11:00').trim().slice(0, 40),
+        hall: String(r.hall || 'F1 Main Auditorium').trim().slice(0, 80),
+        isLive: false,
+        speakerIds: Array.isArray(r.speakerIds)
+          ? r.speakerIds.map((s) => String(s).trim()).filter(Boolean).slice(0, 10)
+          : String(r.speakerIds || '')
+              .split(/[;|]/)
+              .map((s) => s.trim())
+              .filter(Boolean)
+              .slice(0, 10),
+        titleTr,
+        titleEn,
+        descTr: String(r.descTr || r.desc || '').trim().slice(0, 2000),
+        descEn: (String(r.descEn || '').trim() || String(r.descTr || r.desc || '').trim()).slice(
+          0,
+          2000
+        ),
+      };
+      batch.set(db.collection('sessions').doc(id), payload);
+      count += 1;
+    }
+    if (count === 0) {
+      return res.status(400).json({ error: 'No valid session rows found.' });
+    }
+    await batch.commit();
+    invalidateCatalogCache();
+    invalidateOverviewCache();
+    return res.json({ ok: true, count });
+  } catch (err) {
+    console.error('Bulk session import error:', err);
+    return res.status(503).json({ error: 'Unable to import sessions right now.' });
+  }
+});
+
+// Admin Bulk Guest Badge Import (from parsed CSV rows)
+app.post('/api/admin/badges/import', async (req, res) => {
+  const admin = await verifyAdminRequest(req, res);
+  if (!admin) return;
+  const rows = Array.isArray(req.body?.rows) ? req.body.rows.slice(0, 250) : [];
+  if (rows.length === 0) {
+    return res.status(400).json({ error: 'No rows provided.' });
+  }
+  const ALLOWED_CATS = new Set(['Attendee', 'Speaker', 'Developer', 'Organizer']);
+  try {
+    const batch = db.batch();
+    let count = 0;
+    for (const r of rows) {
+      const name = String(r?.name || '').trim().slice(0, 120);
+      if (!name) continue;
+      const org = (String(r?.org || '').trim() || 'KohaCon27 Guest').slice(0, 160);
+      const country = (String(r?.country || '').trim() || 'Türkiye').slice(0, 80);
+      const rawCat = String(r?.badgeCategory || r?.category || 'Attendee').trim();
+      const badgeCategory = ALLOWED_CATS.has(rawCat) ? rawCat : 'Attendee';
+      const hex = crypto.randomBytes(4).toString('hex').toUpperCase();
+      const regId = `KC27-IST-${hex}`;
+      const uid = `guest_${crypto.randomBytes(6).toString('hex')}`;
+      batch.set(db.collection('badges').doc(uid), {
+        uid,
+        name,
+        org,
+        badgeCategory,
+        country,
+        regId,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      count += 1;
+    }
+    if (count === 0) {
+      return res.status(400).json({ error: 'No valid attendee rows found.' });
+    }
+    await batch.commit();
+    invalidateOverviewCache();
+    return res.json({ ok: true, count });
+  } catch (err) {
+    console.error('Bulk badge import error:', err);
+    return res.status(503).json({ error: 'Unable to import attendees right now.' });
+  }
+});
+
 app.post('/api/admin/invalidate-cache', async (req, res) => {
   const admin = await verifyAdminRequest(req, res);
   if (!admin) return;

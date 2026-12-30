@@ -29,7 +29,9 @@ import {
   Search,
   Send,
   ShieldCheck,
+  Star,
   Trash2,
+  Upload,
   UserPlus,
   Users,
   X,
@@ -326,9 +328,130 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     return provider || '—';
   };
 
+  const [adminRatings, setAdminRatings] = useState<{
+    summary: Record<string, { avg: number; count: number; comments: number }>;
+    items: { id: string; sessionId: string; score: number; comment: string; updatedAt: number | null }[];
+  }>({ summary: {}, items: [] });
+
+  const fetchAdminRatings = async () => {
+    try {
+      const token = await getToken();
+      const res = await fetch('/api/admin/ratings', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const data = (await res.json()) as typeof adminRatings;
+        if (data?.summary && Array.isArray(data?.items)) setAdminRatings(data);
+      }
+    } catch {
+      // ignore transient errors
+    }
+  };
+
+  const parseCsvRows = (text: string): Record<string, string>[] => {
+    const lines = text
+      .replace(/^\uFEFF/, '')
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (lines.length < 2) return [];
+    const sep = lines[0].includes(';') && !lines[0].includes(',') ? ';' : ',';
+    const headers = lines[0].split(sep).map((h) => h.replace(/^"|"$/g, '').trim());
+    return lines.slice(1).map((line) => {
+      const cols = line.split(sep).map((c) => c.replace(/^"|"$/g, '').trim());
+      const obj: Record<string, string> = {};
+      headers.forEach((h, i) => {
+        obj[h] = cols[i] ?? '';
+      });
+      return obj;
+    });
+  };
+
+  const handleImportSessionsCsv = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const rawRows = parseCsvRows(text);
+      const rows = rawRows.map((r) => ({
+        id: r.id || r.ID || '',
+        day: Number(r.day || r.Day || r.Gun || 1),
+        time: r.time || r.Time || r.Saat || '10:00 – 11:00',
+        hall: r.hall || r.Hall || r.Salon || 'F1 Main Auditorium',
+        titleTr: r.titleTr || r.TitleTr || r.title || r.Baslik || '',
+        titleEn: r.titleEn || r.TitleEn || r.title || '',
+        descTr: r.descTr || r.DescTr || r.desc || r.Aciklama || '',
+        descEn: r.descEn || r.DescEn || '',
+        speakerIds: r.speakerIds || r.speakers || '',
+      }));
+      const token = await getToken();
+      const res = await fetch('/api/admin/sessions/import', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ rows }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { count?: number; error?: string };
+      if (!res.ok) throw new Error(data.error || 'import_failed');
+      onNotify(
+        isTr
+          ? `${data.count ?? 0} oturum CSV'den içe aktarıldı.`
+          : `Imported ${data.count ?? 0} sessions from CSV.`,
+        'success'
+      );
+    } catch {
+      onNotify(
+        isTr ? 'Oturum CSV içe aktarma başarısız.' : 'Session CSV import failed.',
+        'warning'
+      );
+    }
+  };
+
+  const handleImportBadgesCsv = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const rawRows = parseCsvRows(text);
+      const rows = rawRows.map((r) => ({
+        name: r.name || r.Name || r.Ad || r['Ad Soyad'] || '',
+        org: r.org || r.Organization || r.Kurum || '',
+        country: r.country || r.Country || r.Ulke || 'Türkiye',
+        badgeCategory: r.badgeCategory || r.Category || r.Kategori || 'Attendee',
+      }));
+      const token = await getToken();
+      const res = await fetch('/api/admin/badges/import', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ rows }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { count?: number; error?: string };
+      if (!res.ok) throw new Error(data.error || 'import_failed');
+      onNotify(
+        isTr
+          ? `${data.count ?? 0} katılımcı CSV'den içe aktarıldı.`
+          : `Imported ${data.count ?? 0} attendees from CSV.`,
+        'success'
+      );
+    } catch {
+      onNotify(
+        isTr ? 'Katılımcı CSV içe aktarma başarısız.' : 'Attendee CSV import failed.',
+        'warning'
+      );
+    }
+  };
+
   useEffect(() => {
     void fetchOverview();
     void fetchAttendeeActivity();
+    void fetchAdminRatings();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -1394,6 +1517,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </span>
                   <Download className="w-4 h-4 text-amber-600" />
                 </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadCsv(
+                      'kohacon27-degerlendirmeler.csv',
+                      ['Session ID', 'Score', 'Comment', 'Time'],
+                      adminRatings.items.map((it) => [
+                        it.sessionId,
+                        it.score,
+                        it.comment,
+                        it.updatedAt ? new Date(it.updatedAt).toLocaleString(isTr ? 'tr-TR' : 'en-GB') : '',
+                      ])
+                    )
+                  }
+                  className="w-full px-4 py-3 rounded-xl border border-stone-200 hover:border-koha-500 bg-rami-bg text-xs font-bold text-slate-800 flex items-center justify-between transition"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <Star className="w-3.5 h-3.5 text-amber-500 fill-current" />
+                    {isTr ? 'Oturum Değerlendirmeleri' : 'Session Ratings'} ({adminRatings.items.length})
+                  </span>
+                  <Download className="w-4 h-4 text-koha-600" />
+                </button>
               </div>
             </div>
           </div>
@@ -1431,14 +1576,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </button>
               ))}
             </div>
-            <button
-              type="button"
-              onClick={openNewSessionForm}
-              className="px-4 py-2 rounded-xl bg-koha-600 hover:bg-koha-700 text-white text-xs font-bold flex items-center gap-1.5"
-            >
-              <Plus className="w-4 h-4" />
-              {isTr ? 'Yeni Oturum' : 'Add Session'}
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <label className="px-3.5 py-2 rounded-xl bg-white hover:bg-stone-50 border border-stone-200 text-slate-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer">
+                <Upload className="w-3.5 h-3.5 text-koha-600" />
+                {isTr ? 'CSV İçe Aktar' : 'Import CSV'}
+                <input
+                  type="file"
+                  accept=".csv,text/csv"
+                  onChange={(e) => void handleImportSessionsCsv(e)}
+                  className="hidden"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={openNewSessionForm}
+                className="px-4 py-2 rounded-xl bg-koha-600 hover:bg-koha-700 text-white text-xs font-bold flex items-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                {isTr ? 'Yeni Oturum' : 'Add Session'}
+              </button>
+            </div>
           </div>
 
           {showSessionForm && (
@@ -1941,6 +2098,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <UserPlus className="w-3.5 h-3.5" />
               {isTr ? 'Misafir Kartı Aç' : 'New Guest Badge'}
             </button>
+            <label className="px-3.5 py-2 rounded-xl bg-white hover:bg-stone-50 border border-stone-200 text-slate-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer">
+              <Upload className="w-3.5 h-3.5 text-koha-600" />
+              {isTr ? 'CSV İçe Aktar' : 'Import CSV'}
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                onChange={(e) => void handleImportBadgesCsv(e)}
+                className="hidden"
+              />
+            </label>
             <button
               type="button"
               onClick={() =>
@@ -2383,6 +2550,59 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </button>
               )}
             </div>
+            {!editingAnnId && (
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  {
+                    label: isTr ? '10 dk Uyarısı' : '10m Warning',
+                    trT: 'Oturum 10 Dakika İçinde Başlıyor',
+                    enT: 'Session Starts in 10 Minutes',
+                    trB: 'Bir sonraki oturum başlamak üzere. Lütfen ilgili salonda yerinizi alın.',
+                    enB: 'The next session is about to begin. Please take your seats in the hall.',
+                    tab: 'schedule',
+                  },
+                  {
+                    label: isTr ? 'Kahve Molası' : 'Coffee Break',
+                    trT: 'Kahve Molası Başladı',
+                    enT: 'Coffee Break Started',
+                    trB: 'Rami Orta Avlu alanında çay ve kahve ikramlarımız hazırdır.',
+                    enB: 'Coffee and tea are now served in the Central Courtyard.',
+                    tab: 'map',
+                  },
+                  {
+                    label: isTr ? 'Öğle Yemeği' : 'Lunch',
+                    trT: 'Öğle Yemeği Saati',
+                    enT: 'Lunch Time',
+                    trB: 'Konferans öğle yemeği ikramı Doğu Avlu alanında 14:00’e kadar devam etmektedir.',
+                    enB: 'Conference lunch is served in the East Courtyard until 14:00.',
+                    tab: 'map',
+                  },
+                  {
+                    label: 'Hackfest',
+                    trT: 'Hackfest Masaları Açıldı',
+                    enT: 'Hackfest Tables Open',
+                    trB: 'Batı Kanadı Hackfest Laboratuvarı çalışmalara hazırdır. Keyifli kodlamalar!',
+                    enB: 'The West Wing Hackfest Lab is now open. Happy coding!',
+                    tab: 'map',
+                  },
+                ].map((tpl) => (
+                  <button
+                    key={tpl.label}
+                    type="button"
+                    onClick={() => {
+                      setAnnTitleTr(tpl.trT);
+                      setAnnTitleEn(tpl.enT);
+                      setAnnBodyTr(tpl.trB);
+                      setAnnBodyEn(tpl.enB);
+                      setAnnTargetTab(tpl.tab);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-koha-50 hover:text-koha-700 border border-stone-200 text-[10px] font-bold text-slate-700 transition"
+                  >
+                    + {tpl.label}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="grid grid-cols-1 gap-2.5">
               <input
                 type="text"

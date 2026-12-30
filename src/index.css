@@ -116,3 +116,17 @@ html.dark body { background-color: #0b1120; color: #e2e8f0; }
 .dark .map-zone.active-zone rect, .dark .map-zone.active-zone polygon { fill: #4c1118; }
 .dark .map-zone.active-zone text { fill: #fecaca; }
 .dark svg .map-label { fill: #cbd5e1; }
+
+@media print {
+  body * { visibility: hidden; }
+  #kc27-certificate-print, #kc27-certificate-print * { visibility: visible; }
+  #kc27-certificate-print {
+    position: fixed;
+    inset: 0;
+    margin: 0;
+    width: 100%;
+    height: auto;
+    border-radius: 0;
+    box-shadow: none;
+  }
+}

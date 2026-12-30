@@ -16,7 +16,9 @@ import {
 } from 'firebase/firestore';
 import QRCode from 'qrcode';
 import {
+  AlertTriangle,
   ArrowRight,
+  Award,
   Bell,
   BellOff,
   BellRing,
@@ -46,6 +48,7 @@ import {
   PlayCircle,
   Sun,
   Train,
+  Tv,
   MapPin,
   MessageSquarePlus,
   Plus,
@@ -97,7 +100,14 @@ import type {
 } from './types';
 import { QrCameraScanner } from './components/QrCameraScanner';
 import { AdminDashboard } from './components/AdminDashboard';
+import { VCardSection } from './components/VCardSection';
+import { CertificateModal } from './components/CertificateModal';
+import { KioskView } from './components/KioskView';
 import { downloadSessionsIcs, getGoogleCalendarUrl } from './utils/calendar';
+import {
+  findConflictingSessionIds,
+  getUpcomingFavoriteSessions,
+} from './utils/schedule';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -325,6 +335,14 @@ export default function App() {
   const [liveAlertBanner, setLiveAlertBanner] = useState<AnnouncementItem | null>(null);
   const [resendingAnnId, setResendingAnnId] = useState<string | null>(null);
   const [detailSession, setDetailSession] = useState<SessionItem | null>(null);
+  const [kioskMode, setKioskMode] = useState<boolean>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('kiosk') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [certificateOpen, setCertificateOpen] = useState<boolean>(false);
   const [sessionRatings, setSessionRatings] = useState<Record<string, SessionRatingSummary>>({});
   const [rateScore, setRateScore] = useState<number>(5);
   const [rateComment, setRateComment] = useState<string>('');
@@ -2163,6 +2181,63 @@ export default function App() {
     }
   };
 
+  const conflictingIds = useMemo(
+    () => findConflictingSessionIds(sessions, favoriteIds),
+    [sessions, favoriteIds]
+  );
+
+  useEffect(() => {
+    if (sessions.length === 0 || favoriteIds.length === 0) return;
+    const check = () => {
+      if (!notifEnabledRef.current) return;
+      const upcoming = getUpcomingFavoriteSessions(sessions, favoriteIds, 10);
+      for (const s of upcoming) {
+        const key = `kc27_rem_${s.id}`;
+        try {
+          if (localStorage.getItem(key) === '1') continue;
+          localStorage.setItem(key, '1');
+        } catch {
+          // ignore
+        }
+        const title =
+          lang === 'tr'
+            ? `10 dk içinde başlıyor: ${s.titleTr}`
+            : `Starts in 10 min: ${s.titleEn}`;
+        const body = `${s.time} • ${s.hall}`;
+        playAlertChime();
+        setLiveAlertBanner({
+          id: `rem-${s.id}`,
+          authorId: '',
+          titleTr: `10 dk içinde başlıyor: ${s.titleTr}`,
+          titleEn: `Starts in 10 min: ${s.titleEn}`,
+          bodyTr: `${s.time} • ${s.hall}`,
+          bodyEn: `${s.time} • ${s.hall}`,
+          timeLabel: s.time,
+          targetTab: 'schedule',
+          targetSessionId: s.id,
+        });
+        if ('Notification' in window && Notification.permission === 'granted') {
+          if ('serviceWorker' in navigator) {
+            void navigator.serviceWorker.ready.then((reg) => {
+              reg.showNotification(title, {
+                body,
+                icon: '/icons/notif-icon-192.png',
+                badge: '/icons/notif-badge-96.png',
+                tag: `rem-${s.id}`,
+              });
+            });
+          } else {
+            new Notification(title, { body, icon: '/icons/notif-icon-192.png' });
+          }
+        }
+      }
+    };
+    check();
+    const timer = window.setInterval(check, 30_000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessions, favoriteIds, lang]);
+
   const filteredSessions = useMemo(
     () =>
       sessions.filter((s) => {
@@ -2659,6 +2734,14 @@ export default function App() {
                     </button>
                     <button
                       type="button"
+                      onClick={() => setKioskMode(true)}
+                      className="py-2 px-3 rounded-xl bg-white hover:bg-stone-100 text-slate-800 border border-amber-300 text-[11px] font-bold transition flex items-center justify-center gap-1.5 whitespace-nowrap"
+                    >
+                      <Tv className="w-3.5 h-3.5 shrink-0 text-koha-600" />
+                      <span className="truncate">{isTr ? 'Salon TV' : 'TV Kiosk'}</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => {
                         setActiveTab('admin');
                         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -2917,8 +3000,14 @@ export default function App() {
                                 <p className="text-xs text-slate-600 mt-1 leading-relaxed line-clamp-2">
                                   {isTr ? s.descTr : s.descEn}
                                 </p>
-                                {(sessionRatings[s.id] || s.slidesUrl || s.recordingUrl) && (
+                                {(conflictingIds.has(s.id) || sessionRatings[s.id] || s.slidesUrl || s.recordingUrl) && (
                                   <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                                    {conflictingIds.has(s.id) && (
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold">
+                                        <AlertTriangle className="w-3 h-3" />
+                                        {isTr ? 'Saat Çakışması' : 'Time Conflict'}
+                                      </span>
+                                    )}
                                     {sessionRatings[s.id] && (
                                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
                                         ★ {sessionRatings[s.id].avg} ({sessionRatings[s.id].count})
@@ -3380,7 +3469,27 @@ export default function App() {
                         >
                           {t(lang, 'updateQr')}
                         </button>
+                        {badge && (
+                          <button
+                            type="button"
+                            onClick={() => setCertificateOpen(true)}
+                            className="w-full py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-800 border border-stone-200 text-xs font-bold transition flex items-center justify-center gap-1.5"
+                          >
+                            <Award className="w-4 h-4 text-koha-600" />
+                            {isTr ? 'Katılım Sertifikası (PDF)' : 'Certificate of Attendance (PDF)'}
+                          </button>
+                        )}
                       </form>
+                      {authUser && badge && (
+                        <div className="lg:col-span-12">
+                          <VCardSection
+                            user={authUser}
+                            badge={badge}
+                            lang={lang}
+                            onNotify={pushToast}
+                          />
+                        </div>
+                      )}
                     </div>
                   )
                 ) : !isAdmin ? (
@@ -4233,14 +4342,27 @@ export default function App() {
                 {sessions
                   .filter((s) => s.speakerIds.includes(selectedSpeaker.id))
                   .map((s) => (
-                    <div key={s.id} className="p-3 rounded-2xl border border-stone-200 bg-white">
-                      <p className="text-[11px] font-bold text-koha-700">
-                        Day {s.day} • {s.time} • {s.hall}
-                      </p>
-                      <p className="text-sm font-bold text-slate-900 mt-0.5">
-                        {isTr ? s.titleTr : s.titleEn}
-                      </p>
-                    </div>
+                    <button
+                      type="button"
+                      key={s.id}
+                      onClick={() => {
+                        setSelectedSpeaker(null);
+                        setRateScore(5);
+                        setRateComment('');
+                        setDetailSession(s);
+                      }}
+                      className="w-full text-left p-3 rounded-2xl border border-stone-200 hover:border-koha-500 bg-white transition flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-bold text-koha-700">
+                          Day {s.day} • {s.time} • {s.hall}
+                        </p>
+                        <p className="text-sm font-bold text-slate-900 mt-0.5 truncate">
+                          {isTr ? s.titleTr : s.titleEn}
+                        </p>
+                      </div>
+                      <ArrowRight className="w-4 h-4 text-koha-600 shrink-0" />
+                    </button>
                   ))}
               </div>
             </div>
@@ -5413,6 +5535,24 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {kioskMode && (
+        <KioskView
+          sessions={sessions}
+          speakers={speakers}
+          lang={lang}
+          onExit={() => setKioskMode(false)}
+        />
+      )}
+
+      {certificateOpen && badge && (
+        <CertificateModal
+          badge={badge}
+          lang={lang}
+          hasCheckIn={myCheckins.some((c) => c.checkinType === 'check-in')}
+          onClose={() => setCertificateOpen(false)}
+        />
       )}
 
       {/* Toasts */}
