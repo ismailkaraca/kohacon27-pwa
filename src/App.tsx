@@ -338,7 +338,8 @@ export default function App() {
   const [detailSession, setDetailSession] = useState<SessionItem | null>(null);
   const [kioskMode, setKioskMode] = useState<boolean>(() => {
     try {
-      return new URLSearchParams(window.location.search).get('kiosk') === '1';
+      const p = window.location.pathname.replace(/\/+$/, '');
+      return p === '/kiosk' || new URLSearchParams(window.location.search).get('kiosk') === '1';
     } catch {
       return false;
     }
@@ -449,7 +450,8 @@ export default function App() {
     // First open: immediately recommend installing the app (once per session), except in Kiosk/TV mode
     let installTimer: number | undefined;
     try {
-      const isKioskUrl = new URLSearchParams(window.location.search).get('kiosk') === '1';
+      const p = window.location.pathname.replace(/\/+$/, '');
+      const isKioskUrl = p === '/kiosk' || new URLSearchParams(window.location.search).get('kiosk') === '1';
       if (
         !isKioskUrl &&
         !detectStandalone() &&
@@ -5557,7 +5559,16 @@ export default function App() {
         <KioskView
           sessions={sessions}
           speakers={speakers}
-          onExit={() => setKioskMode(false)}
+          onExit={() => {
+            setKioskMode(false);
+            try {
+              if (window.location.pathname.replace(/\/+$/, '') === '/kiosk') {
+                window.history.replaceState(null, '', '/');
+              }
+            } catch {
+              // ignore history errors
+            }
+          }}
         />
       )}
 

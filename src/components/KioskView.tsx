@@ -1,11 +1,35 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import { Clock, MapPin, MessageSquarePlus, Moon, Pause, Play, Radio, Smartphone, Sun, X } from 'lucide-react';
+import {
+  Clock,
+  Cloud,
+  CloudRain,
+  CloudSnow,
+  CloudSun,
+  MapPin,
+  MessageSquarePlus,
+  Moon,
+  Pause,
+  Play,
+  Radio,
+  Smartphone,
+  Sun,
+  X,
+} from 'lucide-react';
 import type { SessionItem, SpeakerItem } from '../types';
 import { HALLS } from '../data/seedData';
 
 const CYCLE_HALL_IDS = HALLS.filter((h) => h.id !== 'ALL').map((h) => h.id);
 const CYCLE_SECONDS = 15;
+
+interface WeatherData {
+  tempC: number;
+  humidity: number;
+  windKmh: number;
+  labelTr: string;
+  labelEn: string;
+  icon: 'sun' | 'partly' | 'cloud' | 'rain' | 'snow';
+}
 
 interface KioskViewProps {
   sessions: SessionItem[];
@@ -25,6 +49,7 @@ export const KioskView: React.FC<KioskViewProps> = ({ sessions, speakers, onExit
   const [cycleTick, setCycleTick] = useState<number>(0);
   const [nowTime, setNowTime] = useState<string>('');
   const [nowDate, setNowDate] = useState<string>('');
+  const [weather, setWeather] = useState<WeatherData | null>(null);
   const [kioskDark, setKioskDark] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem('kc27_kiosk_theme');
@@ -49,6 +74,20 @@ export const KioskView: React.FC<KioskViewProps> = ({ sessions, speakers, onExit
       return next;
     });
   };
+
+  useEffect(() => {
+    const loadWeather = () => {
+      fetch('/api/public/weather')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: WeatherData | null) => {
+          if (d && typeof d.tempC === 'number') setWeather(d);
+        })
+        .catch(() => {});
+    };
+    loadWeather();
+    const wTimer = window.setInterval(loadWeather, 600_000);
+    return () => window.clearInterval(wTimer);
+  }, []);
 
   useEffect(() => {
     if (!autoCycle || CYCLE_HALL_IDS.length === 0) {
@@ -126,20 +165,22 @@ export const KioskView: React.FC<KioskViewProps> = ({ sessions, speakers, onExit
       : `${baseUrl}/?tab=qa`;
   }, [baseUrl, currentSession]);
 
+  // Larger App Install QR (270px)
   useEffect(() => {
     if (!installQrRef.current) return;
     QRCode.toCanvas(installQrRef.current, appInstallUrl, {
-      width: 210,
+      width: 270,
       margin: 2,
       errorCorrectionLevel: 'M',
       color: { dark: '#b90000', light: '#ffffff' },
     }).catch(() => {});
   }, [appInstallUrl]);
 
+  // Smaller Q&A QR (180px)
   useEffect(() => {
     if (!qaQrRef.current) return;
     QRCode.toCanvas(qaQrRef.current, qaUrl, {
-      width: 210,
+      width: 180,
       margin: 2,
       errorCorrectionLevel: 'M',
       color: { dark: '#0f172a', light: '#ffffff' },
@@ -158,9 +199,19 @@ export const KioskView: React.FC<KioskViewProps> = ({ sessions, speakers, onExit
     return h.tr === h.en ? h.tr : `${h.tr} / ${h.en}`;
   };
 
+  const renderWeatherIcon = () => {
+    if (!weather) return null;
+    const cls = 'w-5 h-5 shrink-0';
+    if (weather.icon === 'rain') return <CloudRain className={`${cls} text-sky-400`} />;
+    if (weather.icon === 'snow') return <CloudSnow className={`${cls} text-sky-200`} />;
+    if (weather.icon === 'cloud') return <Cloud className={`${cls} text-slate-400`} />;
+    if (weather.icon === 'partly') return <CloudSun className={`${cls} text-amber-400`} />;
+    return <Sun className={`${cls} text-amber-400`} />;
+  };
+
   return (
     <div
-      className={`fixed inset-0 z-[90] flex flex-col p-6 sm:p-10 overflow-y-auto transition-colors ${
+      className={`fixed inset-0 z-[90] flex flex-col p-5 sm:p-8 overflow-y-auto transition-colors ${
         kioskDark ? 'bg-slate-950 text-white' : 'bg-stone-100 text-slate-900'
       }`}
     >
@@ -172,9 +223,10 @@ export const KioskView: React.FC<KioskViewProps> = ({ sessions, speakers, onExit
           />
         </div>
       )}
+
       {/* Top Bar */}
       <div
-        className={`flex flex-wrap items-center justify-between gap-4 border-b pb-5 ${
+        className={`flex flex-wrap items-center justify-between gap-4 border-b pb-4 ${
           kioskDark ? 'border-slate-800' : 'border-stone-300'
         }`}
       >
@@ -182,7 +234,7 @@ export const KioskView: React.FC<KioskViewProps> = ({ sessions, speakers, onExit
           <img
             src={kioskDark ? '/kohacon27-header-logo-dark.png' : '/kohacon27-header-logo.png'}
             alt="KohaCon27 İstanbul"
-            className="h-12 sm:h-16 w-auto object-contain"
+            className="h-11 sm:h-14 w-auto object-contain"
           />
           <div
             className={`hidden xl:block border-l pl-4 ${
@@ -198,14 +250,39 @@ export const KioskView: React.FC<KioskViewProps> = ({ sessions, speakers, onExit
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5 sm:gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+          {/* Weather Pill */}
+          {weather && (
+            <div
+              className={`px-3.5 py-1.5 rounded-xl border flex items-center gap-2 ${
+                kioskDark
+                  ? 'bg-slate-900 border-slate-700 text-white'
+                  : 'bg-white border-stone-300 text-slate-900 shadow-sm'
+              }`}
+              title={`Nem / Humidity: %${weather.humidity} • Rüzgar / Wind: ${weather.windKmh} km/h`}
+            >
+              {renderWeatherIcon()}
+              <div className="leading-tight">
+                <p className="text-sm font-extrabold">
+                  {weather.tempC}°C{' '}
+                  <span className={`text-xs font-semibold ${kioskDark ? 'text-slate-300' : 'text-slate-600'}`}>
+                    İstanbul
+                  </span>
+                </p>
+                <p className={`text-[10px] font-semibold ${kioskDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                  {weather.labelTr} / {weather.labelEn}
+                </p>
+              </div>
+            </div>
+          )}
+
           <select
             value={selectedHall}
             onChange={(e) => {
               setSelectedHall(e.target.value);
               setCycleTick(0);
             }}
-            className={`px-4 py-2 rounded-xl border text-sm font-bold ${
+            className={`px-3.5 py-2 rounded-xl border text-sm font-bold ${
               kioskDark
                 ? 'bg-slate-900 border-slate-700 text-white'
                 : 'bg-white border-stone-300 text-slate-900'
@@ -221,7 +298,7 @@ export const KioskView: React.FC<KioskViewProps> = ({ sessions, speakers, onExit
           <button
             type="button"
             onClick={() => setAutoCycle((v) => !v)}
-            className={`px-3.5 py-2 rounded-xl border text-sm font-bold flex items-center gap-1.5 transition ${
+            className={`px-3 py-2 rounded-xl border text-xs sm:text-sm font-bold flex items-center gap-1.5 transition ${
               autoCycle
                 ? 'bg-koha-600 text-white border-koha-600'
                 : kioskDark
@@ -239,7 +316,7 @@ export const KioskView: React.FC<KioskViewProps> = ({ sessions, speakers, onExit
           <button
             type="button"
             onClick={toggleKioskTheme}
-            className={`px-3.5 py-2 rounded-xl border text-sm font-bold flex items-center gap-1.5 transition ${
+            className={`px-3 py-2 rounded-xl border text-xs sm:text-sm font-bold flex items-center gap-1.5 transition ${
               kioskDark
                 ? 'bg-slate-800 hover:bg-slate-700 text-amber-300 border-slate-600'
                 : 'bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-300'
@@ -251,8 +328,8 @@ export const KioskView: React.FC<KioskViewProps> = ({ sessions, speakers, onExit
             <span className="hidden sm:inline">{kioskDark ? 'Gece' : 'Gündüz'}</span>
           </button>
 
-          <div className="px-4 py-2 rounded-xl bg-koha-600 text-white text-right leading-tight">
-            <p className="font-mono text-lg sm:text-2xl font-extrabold tracking-wider">
+          <div className="px-3.5 py-1.5 rounded-xl bg-koha-600 text-white text-right leading-tight">
+            <p className="font-mono text-lg sm:text-xl font-extrabold tracking-wider">
               {nowTime}
             </p>
             <p className="text-[10px] font-semibold text-white/85">{nowDate}</p>
@@ -274,53 +351,60 @@ export const KioskView: React.FC<KioskViewProps> = ({ sessions, speakers, onExit
         </div>
       </div>
 
-      {/* Main Content: Left QR (App Install) | Center (Sessions Spacer) | Right QR (Live Q&A) */}
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 py-8 items-center">
-        {/* FAR LEFT: APP INSTALL QR */}
+      {/* Main Content: Larger Left QR (App Install) | Center (Sessions Spacer) | Smaller Right QR (Live Q&A) */}
+      <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-7 xl:gap-9 py-6 items-center">
+        {/* FAR LEFT: LARGER APP INSTALL QR + WHAT IT DOES */}
         <div
-          className={`lg:col-span-3 flex flex-col items-center text-center rounded-3xl p-6 space-y-3.5 shadow-2xl border order-2 lg:order-1 ${
-            kioskDark
-              ? 'bg-white text-slate-900 border-koha-600/40'
-              : 'bg-white text-slate-900 border-koha-200'
+          className={`lg:col-span-4 flex flex-col items-center text-center rounded-3xl p-6 space-y-3 shadow-2xl border-2 border-koha-600 order-2 lg:order-1 ${
+            kioskDark ? 'bg-white text-slate-900' : 'bg-white text-slate-900'
           }`}
         >
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-koha-600 text-white text-[11px] font-extrabold uppercase tracking-wide">
-            <Smartphone className="w-3.5 h-3.5" />
-            UYGULAMA • APP
+          <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-koha-600 text-white text-xs font-extrabold uppercase tracking-wide">
+            <Smartphone className="w-4 h-4" />
+            RESMİ UYGULAMA • OFFICIAL APP
           </div>
-          <canvas ref={installQrRef} className="w-[190px] h-[190px] xl:w-[210px] xl:h-[210px]" />
+          <canvas
+            ref={installQrRef}
+            className="w-[220px] h-[220px] sm:w-[240px] sm:h-[240px] xl:w-[260px] xl:h-[260px]"
+          />
           <div className="space-y-1">
-            <p className="text-sm font-extrabold leading-snug text-slate-900">
+            <p className="text-base font-extrabold leading-snug text-slate-900">
               Uygulamayı yüklemek ve anlık bildirim almak için okutun
             </p>
             <p className="text-xs font-semibold leading-snug text-slate-500">
-              Scan to install the app &amp; get live alerts
+              Scan to install the app &amp; receive instant alerts
             </p>
           </div>
-          <p className="text-[11px] font-mono font-bold text-koha-600 pt-0.5">
+          <ul className="w-full text-left text-[11px] sm:text-xs text-slate-700 bg-rose-50/70 border border-rose-100 rounded-2xl px-4 py-2.5 space-y-1">
+            <li>• <strong>Program &amp; Favoriler</strong> / Schedule &amp; bookmarks</li>
+            <li>• <strong>Anlık Duyurular</strong> / Live alerts &amp; 10m reminders</li>
+            <li>• <strong>QR Yaka Kartı &amp; Kartvizit</strong> / QR badge &amp; vCard</li>
+            <li>• <strong>Harita &amp; Rehber</strong> / Venue map, guide &amp; offline</li>
+          </ul>
+          <p className="text-xs font-mono font-extrabold text-koha-600">
             kohacon27.cloud.run
           </p>
         </div>
 
         {/* CENTER: CURRENT & NEXT SESSIONS (SEPARATES THE TWO QR CODES) */}
-        <div className="lg:col-span-6 space-y-6 order-1 lg:order-2">
+        <div className="lg:col-span-5 space-y-5 order-1 lg:order-2">
           {currentSession ? (
             <div
-              className={`p-7 sm:p-9 rounded-3xl border shadow-2xl space-y-5 ${
+              className={`p-6 sm:p-8 rounded-3xl border shadow-2xl space-y-4 ${
                 kioskDark
                   ? 'bg-slate-900 border-koha-600/70'
                   : 'bg-white border-koha-600/40'
               }`}
             >
-              <div className="flex flex-wrap items-center gap-2.5">
-                <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-rose-600 text-white text-xs font-extrabold uppercase tracking-wider">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-600 text-white text-[11px] font-extrabold uppercase tracking-wider">
                   <Radio className="w-3.5 h-3.5" />
                   {currentSession.isLive
                     ? 'ŞU AN CANLI • LIVE NOW'
-                    : 'ÖNE ÇIKAN OTURUM • CURRENT SESSION'}
+                    : 'ÖNE ÇIKAN • CURRENT'}
                 </span>
                 <span
-                  className={`inline-flex items-center gap-1.5 text-sm font-bold ${
+                  className={`inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold ${
                     kioskDark ? 'text-slate-300' : 'text-slate-600'
                   }`}
                 >
@@ -328,7 +412,7 @@ export const KioskView: React.FC<KioskViewProps> = ({ sessions, speakers, onExit
                   Gün/Day {currentSession.day} • {currentSession.time}
                 </span>
                 <span
-                  className={`inline-flex items-center gap-1.5 text-sm font-bold ${
+                  className={`inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold ${
                     kioskDark ? 'text-slate-300' : 'text-slate-600'
                   }`}
                 >
@@ -337,9 +421,9 @@ export const KioskView: React.FC<KioskViewProps> = ({ sessions, speakers, onExit
                 </span>
               </div>
 
-              <div className="space-y-2">
+              <div className="space-y-1.5">
                 <h1
-                  className={`text-2xl sm:text-4xl xl:text-5xl font-extrabold leading-tight ${
+                  className={`text-2xl sm:text-3xl xl:text-4xl font-extrabold leading-tight ${
                     kioskDark ? 'text-white' : 'text-slate-900'
                   }`}
                 >
@@ -348,7 +432,7 @@ export const KioskView: React.FC<KioskViewProps> = ({ sessions, speakers, onExit
                 {currentSession.titleEn &&
                   currentSession.titleEn.trim() !== currentSession.titleTr.trim() && (
                     <p
-                      className={`text-lg sm:text-2xl font-bold leading-snug ${
+                      className={`text-base sm:text-xl font-bold leading-snug ${
                         kioskDark ? 'text-slate-300' : 'text-slate-600'
                       }`}
                     >
@@ -357,10 +441,10 @@ export const KioskView: React.FC<KioskViewProps> = ({ sessions, speakers, onExit
                   )}
               </div>
 
-              <div className="space-y-1.5 pt-1">
+              <div className="space-y-1">
                 {currentSession.descTr && (
                   <p
-                    className={`text-sm sm:text-base leading-relaxed ${
+                    className={`text-xs sm:text-sm leading-relaxed ${
                       kioskDark ? 'text-slate-300' : 'text-slate-700'
                     }`}
                   >
@@ -370,7 +454,7 @@ export const KioskView: React.FC<KioskViewProps> = ({ sessions, speakers, onExit
                 {currentSession.descEn &&
                   currentSession.descEn.trim() !== currentSession.descTr.trim() && (
                     <p
-                      className={`text-xs sm:text-sm italic leading-relaxed ${
+                      className={`text-xs italic leading-relaxed ${
                         kioskDark ? 'text-slate-400' : 'text-slate-500'
                       }`}
                     >
@@ -381,7 +465,7 @@ export const KioskView: React.FC<KioskViewProps> = ({ sessions, speakers, onExit
 
               {getSpeakerNames(currentSession) && (
                 <p
-                  className={`text-base sm:text-lg font-bold pt-1 ${
+                  className={`text-sm sm:text-base font-bold pt-1 ${
                     kioskDark ? 'text-rose-400' : 'text-koha-600'
                   }`}
                 >
@@ -391,14 +475,14 @@ export const KioskView: React.FC<KioskViewProps> = ({ sessions, speakers, onExit
             </div>
           ) : (
             <div
-              className={`p-10 rounded-3xl text-center space-y-2 ${
+              className={`p-8 rounded-3xl text-center space-y-2 ${
                 kioskDark
                   ? 'bg-slate-900 text-slate-300'
                   : 'bg-white border border-stone-200 text-slate-700'
               }`}
             >
-              <p className="text-xl font-bold">Bu salon için planlanmış oturum bulunamadı.</p>
-              <p className={`text-lg ${kioskDark ? 'text-slate-400' : 'text-slate-500'}`}>
+              <p className="text-lg font-bold">Bu salon için planlanmış oturum bulunamadı.</p>
+              <p className={`text-base ${kioskDark ? 'text-slate-400' : 'text-slate-500'}`}>
                 No sessions scheduled for this hall.
               </p>
             </div>
@@ -406,21 +490,21 @@ export const KioskView: React.FC<KioskViewProps> = ({ sessions, speakers, onExit
 
           {nextSession && (
             <div
-              className={`p-5 sm:p-6 rounded-3xl border space-y-1.5 ${
+              className={`p-5 rounded-3xl border space-y-1 ${
                 kioskDark
                   ? 'bg-slate-900/70 border-slate-800'
                   : 'bg-white border-stone-200 shadow-sm'
               }`}
             >
               <p
-                className={`text-xs font-extrabold uppercase tracking-widest ${
+                className={`text-[11px] font-extrabold uppercase tracking-widest ${
                   kioskDark ? 'text-amber-400' : 'text-amber-700'
                 }`}
               >
                 SIRADAKİ OTURUM • UP NEXT • {nextSession.time} • {getHallLabel(nextSession.hall)}
               </p>
               <h2
-                className={`text-lg sm:text-2xl font-bold ${
+                className={`text-base sm:text-xl font-bold ${
                   kioskDark ? 'text-white' : 'text-slate-900'
                 }`}
               >
@@ -429,7 +513,7 @@ export const KioskView: React.FC<KioskViewProps> = ({ sessions, speakers, onExit
               {nextSession.titleEn &&
                 nextSession.titleEn.trim() !== nextSession.titleTr.trim() && (
                   <p
-                    className={`text-sm sm:text-base font-semibold ${
+                    className={`text-xs sm:text-sm font-semibold ${
                       kioskDark ? 'text-slate-400' : 'text-slate-500'
                     }`}
                   >
@@ -440,28 +524,28 @@ export const KioskView: React.FC<KioskViewProps> = ({ sessions, speakers, onExit
           )}
         </div>
 
-        {/* FAR RIGHT: LIVE Q&A QR */}
+        {/* FAR RIGHT: SMALLER LIVE Q&A QR */}
         <div
-          className={`lg:col-span-3 flex flex-col items-center text-center rounded-3xl p-6 space-y-3.5 shadow-2xl border order-3 ${
+          className={`lg:col-span-3 flex flex-col items-center text-center rounded-3xl p-5 space-y-3 shadow-2xl border order-3 ${
             kioskDark
               ? 'bg-white text-slate-900 border-slate-200'
               : 'bg-white text-slate-900 border-stone-200'
           }`}
         >
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-900 text-white text-[11px] font-extrabold uppercase tracking-wide">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-900 text-white text-[10px] font-extrabold uppercase tracking-wide">
             <MessageSquarePlus className="w-3.5 h-3.5" />
             SORU-CEVAP • Q&amp;A
           </div>
-          <canvas ref={qaQrRef} className="w-[190px] h-[190px] xl:w-[210px] xl:h-[210px]" />
+          <canvas ref={qaQrRef} className="w-[165px] h-[165px] xl:w-[180px] xl:h-[180px]" />
           <div className="space-y-1">
-            <p className="text-sm font-extrabold leading-snug text-slate-900">
-              Konuşmacıya soru sormak için QR kodu okutun
+            <p className="text-xs sm:text-sm font-extrabold leading-snug text-slate-900">
+              Konuşmacıya soru sormak için okutun
             </p>
-            <p className="text-xs font-semibold leading-snug text-slate-500">
-              Scan to submit questions for the speaker
+            <p className="text-[11px] font-semibold leading-snug text-slate-500">
+              Scan to ask the speaker
             </p>
           </div>
-          <p className="text-[11px] font-mono font-bold text-slate-600 pt-0.5">
+          <p className="text-[10px] font-mono font-bold text-slate-500">
             {currentSession ? `#${currentSession.id}` : 'Live Q&A'}
           </p>
         </div>

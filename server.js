@@ -1981,6 +1981,56 @@ app.post('/api/admin/photos/moderate', async (req, res) => {
   }
 });
 
+// ---------------------------
+// Live Weather for Rami Library, İstanbul (Open-Meteo, 10-min cache)
+// ---------------------------
+let weatherCache = null;
+let weatherCachedAt = 0;
+
+function mapWmoWeather(code) {
+  if (code === 0) return { tr: 'Açık', en: 'Clear', icon: 'sun' };
+  if (code === 1 || code === 2) return { tr: 'Parçalı Bulutlu', en: 'Partly Cloudy', icon: 'partly' };
+  if (code === 3) return { tr: 'Bulutlu', en: 'Cloudy', icon: 'cloud' };
+  if (code === 45 || code === 48) return { tr: 'Sisli', en: 'Foggy', icon: 'cloud' };
+  if (code >= 51 && code <= 67) return { tr: 'Yağmurlu', en: 'Rain', icon: 'rain' };
+  if (code >= 71 && code <= 77) return { tr: 'Karlı', en: 'Snow', icon: 'snow' };
+  if (code >= 80 && code <= 82) return { tr: 'Sağanak', en: 'Showers', icon: 'rain' };
+  if (code >= 95) return { tr: 'Fırtına', en: 'Thunderstorm', icon: 'rain' };
+  return { tr: 'Açık', en: 'Clear', icon: 'sun' };
+}
+
+app.get('/api/public/weather', async (_req, res) => {
+  res.set('Cache-Control', 'public, max-age=300');
+  const now = Date.now();
+  if (weatherCache && now - weatherCachedAt < 600_000) {
+    return res.json(weatherCache);
+  }
+  try {
+    const url =
+      'https://api.open-meteo.com/v1/forecast?latitude=41.0561&longitude=28.9183&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&timezone=Europe%2FIstanbul';
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`weather_http_${r.status}`);
+    const d = await r.json();
+    const cur = d.current || {};
+    const info = mapWmoWeather(Number(cur.weather_code ?? 0));
+    weatherCache = {
+      tempC: Math.round(Number(cur.temperature_2m ?? 0)),
+      humidity: Math.round(Number(cur.relative_humidity_2m ?? 0)),
+      windKmh: Math.round(Number(cur.wind_speed_10m ?? 0)),
+      labelTr: info.tr,
+      labelEn: info.en,
+      icon: info.icon,
+      updatedAt: now,
+    };
+    weatherCachedAt = now;
+    return res.json(weatherCache);
+  } catch (err) {
+    console.warn('Weather fetch warning:', err?.message || err);
+    if (weatherCache) return res.json(weatherCache);
+    return res.status(503).json({ error: 'Weather unavailable right now.' });
+  }
+});
+
 app.post('/api/admin/invalidate-cache', async (req, res) => {
   const admin = await verifyAdminRequest(req, res);
   if (!admin) return;
