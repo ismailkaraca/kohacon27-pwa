@@ -2284,16 +2284,15 @@ export default function App() {
               )}
             </button>
 
-            {!isStandalone && (
             <button
               type="button"
               onClick={() => setPwaModalOpen(true)}
               className="p-2 rounded-xl bg-koha-50 hover:bg-koha-100 text-koha-700 border border-koha-100 transition"
+              title={isTr ? 'Uygulamayı İndir / Yükle' : 'Install App'}
               aria-label="Install App"
             >
               <Download className="w-4 h-4" />
             </button>
-            )}
 
             <button
               type="button"
@@ -2612,7 +2611,17 @@ export default function App() {
       {/* Main Content */}
       <main className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-4 md:pt-6 pb-24 md:pb-12 space-y-4">
         {loading ? (
-          <div className="bg-white rounded-2xl border border-stone-200 p-10 text-center space-y-3">
+          <div className="bg-white rounded-2xl border border-stone-200 p-10 text-center space-y-4">
+            <img
+              src="/kohacon27-header-logo.png"
+              alt="KohaCon27 İstanbul"
+              className="h-14 w-auto mx-auto object-contain block dark:hidden"
+            />
+            <img
+              src="/kohacon27-header-logo-dark.png"
+              alt="KohaCon27 İstanbul"
+              className="h-14 w-auto mx-auto object-contain hidden dark:block"
+            />
             <div className="w-8 h-8 rounded-full border-4 border-koha-100 border-t-koha-600 animate-spin mx-auto" />
             <p className="text-xs font-semibold text-slate-600">{t(lang, 'loadingEvent')}</p>
           </div>
@@ -4320,14 +4329,21 @@ export default function App() {
       {pwaModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white w-full max-w-sm rounded-3xl shadow-2xl p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="w-11 h-11 rounded-2xl bg-koha-50 text-koha-700 flex items-center justify-center">
-                <Smartphone className="w-6 h-6" />
-              </div>
+            <div className="flex items-center justify-between gap-2">
+              <img
+                src="/kohacon27-header-logo.png"
+                alt="KohaCon27 İstanbul"
+                className="h-10 w-auto object-contain block dark:hidden"
+              />
+              <img
+                src="/kohacon27-header-logo-dark.png"
+                alt="KohaCon27 İstanbul"
+                className="h-10 w-auto object-contain hidden dark:block"
+              />
               <button
                 type="button"
                 onClick={() => setPwaModalOpen(false)}
-                className="p-2 rounded-xl bg-stone-100 text-slate-600"
+                className="p-2 rounded-xl bg-stone-100 text-slate-600 shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -4352,12 +4368,19 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => void handleTriggerInstall()}
-                className="w-full py-2.5 rounded-xl bg-bosphorus-600 hover:bg-bosphorus-700 text-white font-bold text-xs transition"
+                className="w-full py-2.5 rounded-xl bg-koha-600 hover:bg-koha-700 text-white font-bold text-xs transition"
               >
                 {t(lang, 'installNowBtn')}
               </button>
             ) : (
               <div className="space-y-2 text-xs text-slate-700 bg-rami-bg p-3.5 rounded-2xl border border-stone-200">
+                {isStandalone && (
+                  <p className="font-bold text-koha-700">
+                    {isTr
+                      ? 'Uygulama bu cihazda kurulu görünüyor. Yeni kırmızı logolu sürüm için eski ikonu kaldırıp tarayıcıdan tekrar yükleyebilirsiniz.'
+                      : 'The app is already installed. To switch to the new red-logo version, remove the old icon and install again from your browser.'}
+                  </p>
+                )}
                 <p>
                   <strong>iOS (Safari):</strong> <em>Share</em> →{' '}
                   <em>&quot;Add to Home Screen / Ana Ekrana Ekle&quot;</em>.
@@ -4371,6 +4394,11 @@ export default function App() {
                   {isTr
                     ? 'Adres çubuğundaki "Yükle" simgesine tıklayın.'
                     : 'Click the "Install" icon in the address bar.'}
+                </p>
+                <p className="text-[11px] text-slate-500 pt-1">
+                  {isTr
+                    ? 'İpucu: Daha önce yeşil K2 logolu sürüm indirildiyse ana ekrandaki eski ikonu kaldırıp tekrar yüklemeniz yeni kırmızı simgenin hemen görünmesini sağlar.'
+                    : 'Tip: If you previously installed the old green K2 icon, remove it and reinstall to see the new red icon immediately.'}
                 </p>
               </div>
             )}

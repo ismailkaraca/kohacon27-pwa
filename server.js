@@ -1280,6 +1280,24 @@ app.get('/index.html', (_req, res) => {
   return res.sendFile(path.join(distDir, 'index.html'));
 });
 
+app.get('/manifest.webmanifest', (_req, res) => {
+  res.set({
+    'Cache-Control': 'no-cache, no-store, must-revalidate',
+    'Content-Type': 'application/manifest+json; charset=utf-8',
+  });
+  return res.sendFile(path.join(distDir, 'manifest.webmanifest'));
+});
+
+app.use(
+  '/icons',
+  express.static(path.join(distDir, 'icons'), {
+    maxAge: 0,
+    setHeaders: (res) => {
+      res.set('Cache-Control', 'no-cache, must-revalidate');
+    },
+  })
+);
+
 app.use(express.static(distDir, { index: false, maxAge: '7d' }));
 
 app.get('*', (req, res) => {

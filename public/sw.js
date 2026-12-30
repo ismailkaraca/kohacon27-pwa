@@ -1,12 +1,14 @@
-const CACHE_NAME = 'kohacon27-shell-v11';
+const CACHE_NAME = 'kohacon27-shell-v12';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
-  '/manifest.webmanifest',
+  '/manifest.webmanifest?v=2',
   '/kohacon27-header-logo.png',
   '/kohacon27-header-logo-dark.png',
-  '/icons/icon-192.png',
-  '/icons/icon-512.png',
+  '/icons/app-icon-192-red.png',
+  '/icons/app-icon-512-red.png',
+  '/icons/app-icon-512-maskable-red.png',
+  '/icons/apple-touch-icon-red.png',
   '/icons/notif-icon-192.png',
   '/icons/notif-badge-96.png',
 ];
@@ -62,22 +64,27 @@ self.addEventListener('fetch', (event) => {
 
   if (url.origin !== self.location.origin) return;
 
-  // Network-first for HTML navigations so deployments reflect immediately
+  // Network-first for HTML navigations, manifest, and icons so updates & new logos reflect immediately
   if (
     request.mode === 'navigate' ||
     url.pathname === '/' ||
-    url.pathname === '/index.html'
+    url.pathname === '/index.html' ||
+    url.pathname === '/manifest.webmanifest' ||
+    url.pathname.startsWith('/icons/')
   ) {
     event.respondWith(
       fetch(request)
         .then((res) => {
           if (res && res.status === 200) {
             const clone = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', clone));
+            const key = request.mode === 'navigate' ? '/index.html' : request;
+            caches.open(CACHE_NAME).then((cache) => cache.put(key, clone));
           }
           return res;
         })
-        .catch(() => caches.match(request).then((c) => c || caches.match('/index.html')))
+        .catch(() =>
+          caches.match(request).then((c) => c || (request.mode === 'navigate' ? caches.match('/index.html') : undefined))
+        )
     );
     return;
   }
