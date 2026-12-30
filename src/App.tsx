@@ -4105,16 +4105,22 @@ export default function App() {
 
       {/* Speaker Profile Modal */}
       {selectedSpeaker && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white w-full max-w-lg rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[88vh] flex flex-col overflow-hidden">
-            <div className="px-5 py-4 border-b border-stone-100 flex items-center justify-between">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSelectedSpeaker(null);
+          }}
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center pt-12 sm:pt-4 px-0 sm:px-4 pb-0 sm:pb-4"
+        >
+          <div className="bg-white w-full max-w-lg rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[82dvh] sm:max-h-[88dvh] flex flex-col overflow-hidden">
+            <div className="px-5 py-4 border-b border-stone-100 flex items-center justify-between shrink-0">
               <h3 className="font-bold text-slate-900">{t(lang, 'speakerProfile')}</h3>
               <button
                 type="button"
                 onClick={() => setSelectedSpeaker(null)}
-                className="p-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-600 transition"
+                className="p-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-700 transition shrink-0"
+                aria-label="Close"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
             <div className="p-5 overflow-y-auto space-y-4">
@@ -4176,19 +4182,25 @@ export default function App() {
 
       {/* Announcements Modal */}
       {annModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white w-full max-w-lg rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[90vh] flex flex-col overflow-hidden">
-            <div className="px-5 py-4 border-b border-stone-100 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <BellRing className="w-5 h-5 text-koha-600" />
-                <h3 className="font-bold text-slate-900">{t(lang, 'annTitle')}</h3>
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setAnnModalOpen(false);
+          }}
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center pt-12 sm:pt-4 px-0 sm:px-4 pb-0 sm:pb-4"
+        >
+          <div className="bg-white w-full max-w-lg rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[82dvh] sm:max-h-[88dvh] flex flex-col overflow-hidden">
+            <div className="px-5 py-4 border-b border-stone-100 flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <BellRing className="w-5 h-5 text-koha-600 shrink-0" />
+                <h3 className="font-bold text-slate-900 truncate">{t(lang, 'annTitle')}</h3>
               </div>
               <button
                 type="button"
                 onClick={() => setAnnModalOpen(false)}
-                className="p-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-600 transition"
+                className="p-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-700 transition shrink-0"
+                aria-label="Close"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
             <div className="p-5 overflow-y-auto space-y-4">
@@ -5178,9 +5190,14 @@ export default function App() {
 
       {/* Session Detail & Rating Modal */}
       {detailSession && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
-            <div className="px-5 py-4 border-b border-stone-200 flex items-start justify-between gap-3">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDetailSession(null);
+          }}
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center pt-12 sm:pt-4 px-0 sm:px-4 pb-0 sm:pb-4"
+        >
+          <div className="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[82dvh] sm:max-h-[88dvh] flex flex-col">
+            <div className="px-5 py-4 border-b border-stone-200 flex items-start justify-between gap-3 shrink-0">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5 mb-1">
                   <span className="px-2 py-0.5 rounded-md bg-stone-100 text-slate-700 text-[10px] font-bold">
@@ -5202,10 +5219,10 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setDetailSession(null)}
-                className="p-2 rounded-xl bg-stone-100 text-slate-600 shrink-0"
+                className="p-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-700 shrink-0"
                 aria-label="Close"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
 
