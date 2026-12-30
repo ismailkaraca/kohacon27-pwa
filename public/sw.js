@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kohacon27-shell-v10';
+const CACHE_NAME = 'kohacon27-shell-v11';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -7,6 +7,8 @@ const SHELL_ASSETS = [
   '/kohacon27-header-logo-dark.png',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
+  '/icons/notif-icon-192.png',
+  '/icons/notif-badge-96.png',
 ];
 
 self.addEventListener('install', (event) => {
@@ -126,8 +128,8 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
-      icon: '/icons/icon-192.png',
-      badge: '/icons/icon-192.png',
+      icon: '/icons/notif-icon-192.png',
+      badge: '/icons/notif-badge-96.png',
       tag: payload.tag,
       renotify: true,
       data: {

@@ -7,6 +7,10 @@ import type {
 } from '../types';
 
 export const ADMIN_EMAIL = 'ismail.krc@gmail.com';
+export const ADMIN_EMAILS = ['ismail.krc@gmail.com', 'm.eneskale@gmail.com'];
+export function isAdminEmail(email?: string | null): boolean {
+  return Boolean(email && ADMIN_EMAILS.includes(email.toLowerCase()));
+}
 
 export const DAYS: ConferenceDay[] = [
   { id: 1, dateTr: '23 Ağu', dateEn: '23 Aug', labelTr: 'Açılış', labelEn: 'Opening' },

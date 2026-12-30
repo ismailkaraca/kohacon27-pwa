@@ -588,7 +588,7 @@ async function verifyUserRequest(req, res) {
 async function verifyAdminRequest(req, res) {
   const decoded = await verifyUserRequest(req, res);
   if (!decoded) return null;
-  if (decoded.email !== 'ismail.krc@gmail.com' || decoded.email_verified !== true) {
+  if (!['ismail.krc@gmail.com', 'm.eneskale@gmail.com'].includes(String(decoded.email || '').toLowerCase()) || decoded.email_verified !== true) {
     res.status(403).json({ error: 'Admin privileges required.' });
     return null;
   }
@@ -666,7 +666,7 @@ app.post('/api/push/unsubscribe', async (req, res) => {
   const user = await verifyUserRequest(req, res);
   if (!user) return;
 
-  const isAdminUser = user.email === 'ismail.krc@gmail.com' && user.email_verified === true;
+  const isAdminUser = ['ismail.krc@gmail.com', 'm.eneskale@gmail.com'].includes(String(user.email || '').toLowerCase()) && user.email_verified === true;
   const endpoint = typeof req.body?.endpoint === 'string' ? req.body.endpoint.trim() : '';
   const allForUser = req.body?.allForUser === true;
 
@@ -1090,7 +1090,7 @@ app.post('/api/badge/update', async (req, res) => {
     return res.status(400).json({ error: 'Name, organization, and country are required.' });
   }
 
-  const isAdminUser = user.email === 'ismail.krc@gmail.com' && user.email_verified === true;
+  const isAdminUser = ['ismail.krc@gmail.com', 'm.eneskale@gmail.com'].includes(String(user.email || '').toLowerCase()) && user.email_verified === true;
   const ALLOWED_CATS = new Set(['Attendee', 'Speaker', 'Developer', 'Organizer']);
   const reqCat = String(req.body?.badgeCategory || '').trim();
 

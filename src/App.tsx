@@ -79,7 +79,7 @@ import {
   signInWithGoogle,
   signOutUser,
 } from './firebase';
-import { ADMIN_EMAIL, DAYS, HALLS } from './data/seedData';
+import { DAYS, HALLS, isAdminEmail } from './data/seedData';
 import { t } from './i18n';
 import type {
   AnnouncementItem,
@@ -349,7 +349,7 @@ export default function App() {
   const [sesBusy, setSesBusy] = useState<boolean>(false);
 
   const isAdmin = Boolean(
-    authUser && authUser.email === ADMIN_EMAIL && authUser.emailVerified
+    authUser && isAdminEmail(authUser.email) && authUser.emailVerified
   );
 
   const pushToast = (message: string, tone: ToastItem['tone'] = 'info') => {
@@ -518,12 +518,12 @@ export default function App() {
                   if (reg) {
                     return reg.showNotification(title, {
                       body,
-                      icon: '/icons/icon-192.png',
-                      badge: '/icons/icon-192.png',
+                      icon: '/icons/notif-icon-192.png',
+                      badge: '/icons/notif-badge-96.png',
                       tag: annVersionKey(newest),
                     });
                   }
-                  new Notification(title, { body, icon: '/icons/icon-192.png', tag: annVersionKey(newest) });
+                  new Notification(title, { body, icon: '/icons/notif-icon-192.png', tag: annVersionKey(newest) });
                   return undefined;
                 })
                 .catch(() => {});
@@ -631,7 +631,7 @@ export default function App() {
         }
       }
 
-      const userIsAdmin = user.email === ADMIN_EMAIL && user.emailVerified;
+      const userIsAdmin = isAdminEmail(user.email) && user.emailVerified;
       const pendingProfile = consumePendingProfile();
       const badgeRef = doc(db, 'badges', user.uid);
 
@@ -759,12 +759,12 @@ export default function App() {
                         if (reg) {
                           return reg.showNotification(title, {
                             body,
-                            icon: '/icons/icon-192.png',
-                            badge: '/icons/icon-192.png',
+                            icon: '/icons/notif-icon-192.png',
+                            badge: '/icons/notif-badge-96.png',
                             tag: annVersionKey(newest),
                           });
                         }
-                        new Notification(title, { body, icon: '/icons/icon-192.png', tag: annVersionKey(newest) });
+                        new Notification(title, { body, icon: '/icons/notif-icon-192.png', tag: annVersionKey(newest) });
                         return undefined;
                       })
                       .catch(() => {});
@@ -1382,12 +1382,12 @@ export default function App() {
           if (reg) {
             return reg.showNotification(title, {
               body,
-              icon: '/icons/icon-192.png',
-              badge: '/icons/icon-192.png',
+              icon: '/icons/notif-icon-192.png',
+              badge: '/icons/notif-badge-96.png',
               tag: 'kohacon27-welcome',
             });
           }
-          new Notification(title, { body, icon: '/icons/icon-192.png', tag: 'kohacon27-welcome' });
+          new Notification(title, { body, icon: '/icons/notif-icon-192.png', tag: 'kohacon27-welcome' });
           return undefined;
         })
         .catch(() => {});
@@ -1986,8 +1986,8 @@ export default function App() {
           .then((reg) =>
             reg.showNotification('KohaCon27 İstanbul', {
               body,
-              icon: '/icons/icon-192.png',
-              badge: '/icons/icon-192.png',
+              icon: '/icons/notif-icon-192.png',
+              badge: '/icons/notif-badge-96.png',
               tag: 'kohacon27-test',
             })
           )
