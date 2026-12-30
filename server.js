@@ -203,6 +203,335 @@ const SEED_SESSIONS = [
     descTr: 'İki günde tamamlanan yamaların sunumu ve İstanbul kapanış konuşması.',
     descEn: 'Showcase of merged patches, community awards, and official closing of KohaCon27 İstanbul.',
   },
+  // --- DAY 1 (4 additional = 7 total) ---
+  {
+    id: 'ses-9',
+    day: 1,
+    time: '08:30 – 09:30',
+    hall: 'Rami Courtyard',
+    isLive: false,
+    speakerIds: ['spk-1'],
+    titleTr: 'Kayıt, Yaka Kartı Teslimi ve Hoş Geldiniz Kahvaltısı',
+    titleEn: 'Registration, Badge Pickup & Welcome Breakfast',
+    descTr: 'QR yaka kartı taraması, konferans çantası teslimi ve açılış öncesi çay-kahve ikramı.',
+    descEn: 'QR badge check-in, welcome kit collection, and morning refreshments before the opening keynote.',
+  },
+  {
+    id: 'ses-10',
+    day: 1,
+    time: '12:30 – 14:00',
+    hall: 'Rami Courtyard',
+    isLive: false,
+    speakerIds: [],
+    titleTr: 'Öğle Yemeği & Topluluk Tanışma Masaları',
+    titleEn: 'Lunch Break & Community Networking Tables',
+    descTr: 'Doğu Avlu alanında öğle yemeği ve bölgesel Koha kullanıcı grupları buluşması.',
+    descEn: 'Lunch served in the East Courtyard with regional Koha user group meet-up tables.',
+  },
+  {
+    id: 'ses-11',
+    day: 1,
+    time: '15:45 – 16:45',
+    hall: 'F1 Main Auditorium',
+    isLive: false,
+    speakerIds: ['spk-1', 'spk-3'],
+    titleTr: 'Küresel Koha Yol Haritası: 2027 ve Sonrası Sürüm Planı',
+    titleEn: 'Global Koha Roadmap: 2027 & Beyond Release Vision',
+    descTr: 'Gelecek Koha sürümlerinde öncelikli modüller, topluluk yönetişimi ve güvenlik hedefleri.',
+    descEn: 'Upcoming release milestones, core module priorities, governance, and security initiatives.',
+  },
+  {
+    id: 'ses-12',
+    day: 1,
+    time: '17:00 – 18:00',
+    hall: 'F2 Seminar Hall',
+    isLive: false,
+    speakerIds: ['spk-4', 'spk-5'],
+    titleTr: 'Kütüphanelerde Açık Kaynak Kültür ve Türkiye Deneyimi',
+    titleEn: 'Open Source Culture in Libraries: Lessons from Türkiye',
+    descTr: 'Kamu ve üniversite kütüphanelerinin ticari sistemlerden Koha’ya geçiş hikayeleri.',
+    descEn: 'Case studies of public and academic libraries migrating from proprietary ILS platforms to Koha.',
+  },
+  // --- DAY 2 (5 additional = 7 total) ---
+  {
+    id: 'ses-13',
+    day: 2,
+    time: '09:00 – 09:45',
+    hall: 'F1 Main Auditorium',
+    isLive: false,
+    speakerIds: ['spk-2'],
+    titleTr: 'Koha OPAC Arayüzünde Erişilebilirlik (WCAG 2.2) ve Mobil Tasarım',
+    titleEn: 'OPAC Accessibility (WCAG 2.2) & Mobile-First UX',
+    descTr: 'Görme engelli kullanıcılar, ekran okuyucular ve mobil cihazlar için modern OPAC temaları.',
+    descEn: 'Designing inclusive, screen-reader friendly, responsive OPAC interfaces for all patrons.',
+  },
+  {
+    id: 'ses-14',
+    day: 2,
+    time: '12:30 – 13:45',
+    hall: 'Rami Courtyard',
+    isLive: false,
+    speakerIds: [],
+    titleTr: 'Öğle Yemeği & Eklenti (Plugin) Sergisi',
+    titleEn: 'Lunch Break & Community Plugin Showcase',
+    descTr: 'Yerli ve uluslararası ekiplerin geliştirdiği Koha eklentilerinin masa başı tanıtımları.',
+    descEn: 'Informal demos of open-source Koha plugins built by libraries and vendors worldwide.',
+  },
+  {
+    id: 'ses-15',
+    day: 2,
+    time: '14:00 – 15:00',
+    hall: 'F1 Main Auditorium',
+    isLive: false,
+    speakerIds: ['spk-5'],
+    titleTr: 'Koha Güvenliği: OWASP Standartları, Kimlik Doğrulama ve Denetim',
+    titleEn: 'Securing Koha: OWASP Hardening, SSO & Audit Logging',
+    descTr: 'OAuth2/OIDC entegrasyonu, WAF yapılandırması ve çok şubeli sistemlerde rol bazlı yetkiler.',
+    descEn: 'Production hardening with OIDC/SAML SSO, rate limiting, and granular staff permissions.',
+  },
+  {
+    id: 'ses-16',
+    day: 2,
+    time: '15:15 – 16:15',
+    hall: 'F2 Seminar Hall',
+    isLive: false,
+    speakerIds: ['spk-3'],
+    titleTr: 'Veri Göçü Atölyesi: MARC21 Temizleme ve Toplu Aktarım',
+    titleEn: 'Migration Workshop: Cleaning MARC21 & Bulk Imports',
+    descTr: 'Eski kütüphane otomasyonlarından Koha’ya kayıpsız veri dönüşümü için pratik reçeteler.',
+    descEn: 'Hands-on strategies for normalizing legacy bibliographic, patron, and circulation data.',
+  },
+  {
+    id: 'ses-17',
+    day: 2,
+    time: '16:30 – 17:30',
+    hall: 'F1 Main Auditorium',
+    isLive: false,
+    speakerIds: ['spk-1', 'spk-2', 'spk-4'],
+    titleTr: 'Panel: Konsorsiyum Kütüphanelerinde Koha Yönetimi',
+    titleEn: 'Panel: Managing Koha Across Large Library Consortia',
+    descTr: 'Ortak kataloglama, şubeler arası ödünç verme (ILL) ve merkezi bakım deneyimleri.',
+    descEn: 'Shared cataloging, interlibrary loan workflows, and centralized DevOps for consortia.',
+  },
+  // --- DAY 3 (6 additional = 7 total) ---
+  {
+    id: 'ses-18',
+    day: 3,
+    time: '09:15 – 10:15',
+    hall: 'F1 Main Auditorium',
+    isLive: false,
+    speakerIds: ['spk-2'],
+    titleTr: 'Yapay Zeka ve Kütüphane Katalogları: Semantik Arama Denemeleri',
+    titleEn: 'AI & Library Catalogs: Practical Semantic Search Pilots',
+    descTr: 'Koha kayıtlarında vektör arama, akıllı öneri sistemleri ve veri gizliliği dengesi.',
+    descEn: 'Exploring vector search, discovery assistants, and privacy-preserving AI in Koha.',
+  },
+  {
+    id: 'ses-19',
+    day: 3,
+    time: '12:15 – 13:30',
+    hall: 'Rami Courtyard',
+    isLive: false,
+    speakerIds: [],
+    titleTr: 'Öğle Yemeği & Rami Kütüphanesi Çocuk/Gençlik Bölümü Gezisi',
+    titleEn: 'Lunch Break & Youth Library Wing Tour',
+    descTr: 'Avluda öğle molası ve kütüphanenin özel eğitim/atölye alanlarının incelenmesi.',
+    descEn: 'Midday break with an optional tour of Rami Library’s dedicated youth and reading spaces.',
+  },
+  {
+    id: 'ses-20',
+    day: 3,
+    time: '13:45 – 14:45',
+    hall: 'F2 Seminar Hall',
+    isLive: false,
+    speakerIds: ['spk-4'],
+    titleTr: 'Çok Dilli Çeviri Sprinti: Koha Arayüzünü Türkçeleştirme',
+    titleEn: 'Translation Sprint: Localizing Koha & Community Best Practices',
+    descTr: 'Weblate üzerinden aktif çeviri akışı, terim birliği ve sağdan sola (RTL) dil desteği.',
+    descEn: 'Collaborative Weblate workflow, glossary consistency, and RTL language improvements.',
+  },
+  {
+    id: 'ses-21',
+    day: 3,
+    time: '15:00 – 16:00',
+    hall: 'F1 Main Auditorium',
+    isLive: false,
+    speakerIds: ['spk-3'],
+    titleTr: 'Otomatik Raporlama, SQL İpuçları ve Görsel Panolar',
+    titleEn: 'Advanced Reporting, SQL Recipes & Analytics Dashboards',
+    descTr: 'Dolaşım ve dermeyi analiz etmek için hazır SQL raporları ve dış BI araçlarıyla bağlantı.',
+    descEn: 'Reusable SQL queries and API exports for circulation analytics and executive dashboards.',
+  },
+  {
+    id: 'ses-22',
+    day: 3,
+    time: '16:15 – 17:15',
+    hall: 'F2 Seminar Hall',
+    isLive: false,
+    speakerIds: ['spk-5'],
+    titleTr: 'Koha Testing Docker (KTD) Kurulumu ve Hackfest Hazırlığı',
+    titleEn: 'Koha Testing Docker (KTD) Setup & Hackfest Prep',
+    descTr: 'Yarınki Hackfest’e başlamadan önce geliştirme ortamınızı 30 dakikada hazır hale getirin.',
+    descEn: 'Get your laptop ready for tomorrow’s Hackfest sprint with a guided KTD walkthrough.',
+  },
+  {
+    id: 'ses-23',
+    day: 3,
+    time: '18:00 – 20:00',
+    hall: 'Rami Courtyard',
+    isLive: false,
+    speakerIds: ['spk-1', 'spk-4'],
+    titleTr: 'Kültür Programı & İstanbul Akşam Buluşması',
+    titleEn: 'Social Evening & İstanbul Cultural Gathering',
+    descTr: 'Canlı müzik, geleneksel ikramlar ve uluslararası katılımcılarla akşam sohbeti.',
+    descEn: 'Evening reception in the courtyard with local music and international community networking.',
+  },
+  // --- DAY 4: HACKFEST 1 (6 additional = 7 total, WITH PARALLEL TRACKS!) ---
+  {
+    id: 'ses-24',
+    day: 4,
+    time: '09:30 – 10:30',
+    hall: 'F1 Main Auditorium',
+    isLive: false,
+    speakerIds: ['spk-5'],
+    titleTr: 'Hackfest Açılış Brifingi & Masa Dağılımı',
+    titleEn: 'Hackfest Kickoff Briefing & Table Matching',
+    descTr: 'Günlük hedefler, yeni başlayanlar için mentorluk masaları ve görev listelerinin paylaşımı.',
+    descEn: 'Daily sprint goals, newcomer mentoring tables, and Bugzilla priority queue overview.',
+  },
+  {
+    id: 'ses-25',
+    day: 4,
+    time: '10:30 – 12:30',
+    hall: 'F2 Seminar Hall',
+    isLive: false,
+    speakerIds: ['spk-3'],
+    titleTr: '[Paralel] REST API & Eklenti Geliştirme Masası',
+    titleEn: '[Parallel Track] REST API & Plugin Development Table',
+    descTr: 'Yeni uç noktalar tasarlama, test yazma ve gerçek kütüphane eklentilerini paketleme.',
+    descEn: 'Designing OpenAPI specs, writing Perl/JS plugin hooks, and packaging community plugins.',
+  },
+  {
+    id: 'ses-26',
+    day: 4,
+    time: '10:30 – 12:30',
+    hall: 'F1 Main Auditorium',
+    isLive: false,
+    speakerIds: ['spk-4'],
+    titleTr: '[Paralel] Kataloglama, RDA ve Şablon Test Masası',
+    titleEn: '[Parallel Track] Cataloging, RDA & Template Testing',
+    descTr: 'Kod yazmayan katılımcılar için iş akışı testi, dokümantasyon ve çeviri katkısı.',
+    descEn: 'Non-coding sprint focused on cataloging workflows, documentation, and translations.',
+  },
+  {
+    id: 'ses-27',
+    day: 4,
+    time: '13:30 – 15:30',
+    hall: 'Hackfest Lab',
+    isLive: false,
+    speakerIds: ['spk-2'],
+    titleTr: '[Paralel] Elasticsearch & Arama Hata Avı',
+    titleEn: '[Parallel Track] Elasticsearch & Search Bug Squashing',
+    descTr: 'Türkçe/çok dilli sıralama, kök bulma ve indeksleme sorunlarına canlı yama üretimi.',
+    descEn: 'Collaborative sprint tackling multilingual collation, stemming, and indexing bugs.',
+  },
+  {
+    id: 'ses-28',
+    day: 4,
+    time: '13:30 – 15:30',
+    hall: 'F2 Seminar Hall',
+    isLive: false,
+    speakerIds: ['spk-1'],
+    titleTr: '[Paralel] Dokümantasyon ve Eğitim Kılavuzu Atölyesi',
+    titleEn: '[Parallel Track] Manual Documentation & Training Guides',
+    descTr: 'Koha resmi kullanım kılavuzunun güncellenmesi ve ekran görüntülerinin yenilenmesi.',
+    descEn: 'Updating the official Koha manual, screenshots, and newcomer onboarding guides.',
+  },
+  {
+    id: 'ses-29',
+    day: 4,
+    time: '16:00 – 17:30',
+    hall: 'Rami Courtyard',
+    isLive: false,
+    speakerIds: ['spk-5', 'spk-2'],
+    titleTr: 'Hackfest 1. Gün Ara Sunumları & Kahve Molası',
+    titleEn: 'Hackfest Day 1 Lightning Progress & Coffee Wrap-up',
+    descTr: 'Her masadan 2 dakikalık ilerleme özeti ve ertesi günün hedef planlaması.',
+    descEn: 'Rapid 2-minute updates from every sprint table and planning for Day 2.',
+  },
+  // --- DAY 5: HACKFEST 2 & CLOSING (6 additional = 7 total, WITH PARALLEL TRACKS!) ---
+  {
+    id: 'ses-30',
+    day: 5,
+    time: '09:30 – 11:30',
+    hall: 'Hackfest Lab',
+    isLive: false,
+    speakerIds: ['spk-5'],
+    titleTr: '[Paralel] Hızlı Yama İnceleme & QA (Quality Assurance) Maratonu',
+    titleEn: '[Parallel Track] Fast-Track Sign-off & QA Marathon',
+    descTr: 'İlk gün üretilen yamaların test edilip Passed QA durumuna taşınması.',
+    descEn: 'Testing Day 1 patches thoroughly to help push them through sign-off and QA.',
+  },
+  {
+    id: 'ses-31',
+    day: 5,
+    time: '09:30 – 11:30',
+    hall: 'F2 Seminar Hall',
+    isLive: false,
+    speakerIds: ['spk-2'],
+    titleTr: '[Paralel] Mobil OPAC, CSS ve Tema İyileştirme Atölyesi',
+    titleEn: '[Parallel Track] Mobile OPAC, CSS & Theme Polishing',
+    descTr: 'OPAC görünümü, karanlık mod kontrastı ve erişilebilirlik yamalarının tamamlanması.',
+    descEn: 'Polishing OPAC responsiveness, contrast ratios, and accessible UI components.',
+  },
+  {
+    id: 'ses-32',
+    day: 5,
+    time: '09:30 – 11:30',
+    hall: 'Rami Courtyard',
+    isLive: false,
+    speakerIds: ['spk-4'],
+    titleTr: '[Paralel] Yeni Kullanıcılar İçin Koha Soru-Cevap Kliniği',
+    titleEn: '[Parallel Track] Newcomer Koha Help Clinic',
+    descTr: 'Kütüphanesinde Koha kullanan veya geçmeyi planlayan ekipler için birebir danışmanlık.',
+    descEn: 'Drop-in Q&A clinic for libraries running or planning their Koha deployment.',
+  },
+  {
+    id: 'ses-33',
+    day: 5,
+    time: '11:45 – 13:00',
+    hall: 'Hackfest Lab',
+    isLive: false,
+    speakerIds: ['spk-3'],
+    titleTr: 'Test Otomasyonu & Cypress/Playwright Demo',
+    titleEn: 'Test Automation & Cypress/Playwright Live Demo',
+    descTr: 'Koha için uçtan uca tarayıcı testleri yazmanın hızlı ve güvenilir yolları.',
+    descEn: 'Writing reliable end-to-end automated regression tests for Koha workflows.',
+  },
+  {
+    id: 'ses-34',
+    day: 5,
+    time: '13:00 – 14:15',
+    hall: 'Rami Courtyard',
+    isLive: false,
+    speakerIds: [],
+    titleTr: 'Veda Öğle Yemeği & Toplu Hatıra Fotoğrafı',
+    titleEn: 'Farewell Lunch & Official Group Photo',
+    descTr: 'Rami Kütüphanesi Orta Avlu’da tüm katılımcılarla toplu fotoğraf çekimi.',
+    descEn: 'Farewell lunch and the official KohaCon27 group photo in the Central Courtyard.',
+  },
+  {
+    id: 'ses-35',
+    day: 5,
+    time: '16:00 – 16:45',
+    hall: 'F1 Main Auditorium',
+    isLive: false,
+    speakerIds: ['spk-1', 'spk-4'],
+    titleTr: 'Sertifika Bilgilendirmesi & Vedalaşma',
+    titleEn: 'Certificate Info & Community Farewell',
+    descTr: 'Dijital katılım sertifikalarının indirilmesi ve bir sonraki buluşma için iyi dilekler.',
+    descEn: 'How to download your digital certificate of attendance and farewell remarks.',
+  },
 ];
 
 const SEED_VENUES = [
@@ -421,6 +750,7 @@ async function ensureSeedData() {
         });
       });
       await batch.commit();
+      invalidateCatalogCache();
       console.log('Seeded initial KohaCon27 conference collections.');
     })().catch((err) => {
       seedPromise = null;
@@ -428,6 +758,31 @@ async function ensureSeedData() {
     });
   }
   return seedPromise;
+}
+
+let backfillPromise = null;
+async function ensureExpandedSchedule() {
+  if (!backfillPromise) {
+    backfillPromise = (async () => {
+      const checkDoc = await db.collection('sessions').doc('ses-35').get();
+      if (checkDoc.exists) return;
+      const existingSnap = await db.collection('sessions').get();
+      const existingIds = new Set(existingSnap.docs.map((d) => d.id));
+      const missing = SEED_SESSIONS.filter((s) => !existingIds.has(s.id));
+      if (missing.length === 0) return;
+      const batch = db.batch();
+      for (const s of missing) {
+        batch.set(db.collection('sessions').doc(s.id), s);
+      }
+      await batch.commit();
+      invalidateCatalogCache();
+      console.log(`Added ${missing.length} expanded draft sessions.`);
+    })().catch((err) => {
+      backfillPromise = null;
+      console.error('Expanded schedule backfill failed:', err);
+    });
+  }
+  return backfillPromise;
 }
 
 const app = express();
@@ -1422,6 +1777,7 @@ app.get('/api/public/bootstrap', async (_req, res) => {
     if (!bootstrapInflight) {
       bootstrapInflight = (async () => {
         await ensureSeedData();
+        await ensureExpandedSchedule();
         const [sessionsSnap, speakersSnap, venuesSnap, annSnap, qSnap, resSnap, metaSnap] =
           await Promise.all([
             db.collection('sessions').get(),
@@ -1547,5 +1903,5 @@ const host = process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1';
 
 app.listen(port, host, () => {
   console.log(`KohaCon27 server listening at http://localhost:${port}`);
-  void ensureSeedData();
+  void ensureSeedData().then(() => ensureExpandedSchedule());
 });
