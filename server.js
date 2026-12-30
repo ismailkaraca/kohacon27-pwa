@@ -698,7 +698,15 @@ app.post('/api/push/unsubscribe', async (req, res) => {
   }
 });
 
-async function broadcastPushToSubscribers({ titleTr, titleEn, bodyTr, bodyEn, tag }) {
+async function broadcastPushToSubscribers({
+  titleTr,
+  titleEn,
+  bodyTr,
+  bodyEn,
+  tag,
+  targetTab = '',
+  targetSessionId = '',
+}) {
   let sentCount = 0;
   let activeSubscribers = 0;
   let pushDevices = 0;
@@ -713,6 +721,12 @@ async function broadcastPushToSubscribers({ titleTr, titleEn, bodyTr, bodyEn, ta
     );
     pushDevices = pushDocs.length;
 
+    const deepUrl = targetTab
+      ? `/?tab=${encodeURIComponent(targetTab)}${
+          targetSessionId ? `&session=${encodeURIComponent(targetSessionId)}` : ''
+        }`
+      : '/';
+
     if (pushDocs.length > 0) {
       await ensureVapidKeys();
       const BATCH_SIZE = 50;
@@ -725,7 +739,9 @@ async function broadcastPushToSubscribers({ titleTr, titleEn, bodyTr, bodyEn, ta
               title: data.lang === 'en' ? titleEn : titleTr,
               body: data.lang === 'en' ? bodyEn : bodyTr,
               tag,
-              url: '/',
+              url: deepUrl,
+              targetTab,
+              targetSessionId,
             });
             try {
               await webpush.sendNotification(data.subscription, payload);
@@ -773,6 +789,11 @@ app.post('/api/admin/send-notification', async (req, res) => {
     .trim()
     .slice(0, 30);
 
+  const ALLOWED_TABS = new Set(['schedule', 'speakers', 'qr', 'map', 'qa']);
+  const rawTab = String(req.body?.targetTab || '').trim();
+  const targetTab = ALLOWED_TABS.has(rawTab) ? rawTab : '';
+  const targetSessionId = String(req.body?.targetSessionId || '').trim().slice(0, 60);
+
   try {
     const annRef = await db.collection('announcements').add({
       authorId: admin.uid,
@@ -783,6 +804,13 @@ app.post('/api/admin/send-notification', async (req, res) => {
       timeLabel,
       createdAt: FieldValue.serverTimestamp(),
     });
+    if (targetTab || targetSessionId) {
+      await db.collection('_announcement_meta').doc(annRef.id).set({
+        targetTab,
+        targetSessionId,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
     invalidateCatalogCache();
     invalidateOverviewCache();
 
@@ -792,6 +820,8 @@ app.post('/api/admin/send-notification', async (req, res) => {
       bodyTr,
       bodyEn,
       tag: `${annRef.id}-${Date.now()}`,
+      targetTab,
+      targetSessionId,
     });
 
     return res.status(201).json({ ok: true, id: annRef.id, ...stats });
@@ -815,15 +845,21 @@ app.post('/api/admin/resend-notification', async (req, res) => {
 
   try {
     const ref = db.collection('announcements').doc(announcementId);
-    const snap = await ref.get();
+    const [snap, metaSnap] = await Promise.all([
+      ref.get(),
+      db.collection('_announcement_meta').doc(announcementId).get(),
+    ]);
     if (!snap.exists) {
       return res.status(404).json({ error: 'Announcement not found.' });
     }
     const data = snap.data() || {};
+    const meta = metaSnap.exists ? metaSnap.data() || {} : {};
     const titleTr = String(data.titleTr || '').slice(0, 200);
     const bodyTr = String(data.bodyTr || '').slice(0, 2000);
     const titleEn = (String(data.titleEn || '') || titleTr).slice(0, 200);
     const bodyEn = (String(data.bodyEn || '') || bodyTr).slice(0, 2000);
+    const targetTab = String(meta.targetTab || '').trim();
+    const targetSessionId = String(meta.targetSessionId || '').trim();
 
     // Refresh the existing announcement (no duplicate doc) so open clients
     // detect a new version and show the live banner + unread indicator.
@@ -837,12 +873,254 @@ app.post('/api/admin/resend-notification', async (req, res) => {
       bodyTr,
       bodyEn,
       tag: `${announcementId}-${Date.now()}`,
+      targetTab,
+      targetSessionId,
     });
 
     return res.json({ ok: true, id: announcementId, ...stats });
   } catch (err) {
     console.error('Resend notification error:', err);
     return res.status(503).json({ error: 'Unable to resend notification right now.' });
+  }
+});
+
+// Admin Speaker Save / Delete (bypasses any client rule/network silent failures & clears cache)
+app.post('/api/admin/speakers/save', async (req, res) => {
+  const admin = await verifyAdminRequest(req, res);
+  if (!admin) return;
+
+  const id = String(req.body?.id || '').trim();
+  const name = String(req.body?.name || '').trim().slice(0, 120);
+  if (!/^[a-zA-Z0-9_-]{1,60}$/.test(id) || !name) {
+    return res.status(400).json({ error: 'Valid speaker ID and name are required.' });
+  }
+  const rawInitials = String(req.body?.initials || '').trim();
+  const computedInitials = (
+    rawInitials ||
+    name
+      .split(/\s+/)
+      .map((w) => w[0] || '')
+      .join('')
+  )
+    .toUpperCase()
+    .slice(0, 4) || 'SP';
+  const tagsRaw = Array.isArray(req.body?.tags) ? req.body.tags : [];
+  const tags = Array.from(new Set(tagsRaw.map((t) => String(t || '').trim()).filter(Boolean))).slice(
+    0,
+    12
+  );
+
+  const payload = {
+    id,
+    name,
+    roleTr: String(req.body?.roleTr || '').trim().slice(0, 160),
+    roleEn: String(req.body?.roleEn || '').trim().slice(0, 160),
+    org: String(req.body?.org || '').trim().slice(0, 160),
+    country: String(req.body?.country || '').trim().slice(0, 60),
+    flag: String(req.body?.flag || '').trim().slice(0, 16) || '🌍',
+    initials: computedInitials,
+    color: String(req.body?.color || '').trim().slice(0, 40) || 'bg-koha-600',
+    tags,
+    bioTr: String(req.body?.bioTr || '').trim().slice(0, 2500),
+    bioEn: String(req.body?.bioEn || '').trim().slice(0, 2500),
+  };
+
+  try {
+    await db.collection('speakers').doc(id).set(payload);
+    invalidateCatalogCache();
+    invalidateOverviewCache();
+    return res.json({ ok: true, speaker: payload });
+  } catch (err) {
+    console.error('Save speaker error:', err);
+    return res.status(503).json({ error: 'Unable to save speaker right now.' });
+  }
+});
+
+app.post('/api/admin/speakers/delete', async (req, res) => {
+  const admin = await verifyAdminRequest(req, res);
+  if (!admin) return;
+
+  const speakerId = String(req.body?.speakerId || '').trim();
+  if (!/^[a-zA-Z0-9_-]{1,60}$/.test(speakerId)) {
+    return res.status(400).json({ error: 'Valid speaker ID is required.' });
+  }
+
+  try {
+    const affectedSnap = await db
+      .collection('sessions')
+      .where('speakerIds', 'array-contains', speakerId)
+      .get();
+    const batch = db.batch();
+    for (const sDoc of affectedSnap.docs) {
+      const current = Array.isArray(sDoc.data()?.speakerIds) ? sDoc.data().speakerIds : [];
+      batch.update(sDoc.ref, {
+        speakerIds: current.filter((sid) => sid !== speakerId),
+      });
+    }
+    batch.delete(db.collection('speakers').doc(speakerId));
+    await batch.commit();
+    invalidateCatalogCache();
+    invalidateOverviewCache();
+    return res.json({ ok: true, id: speakerId, updatedSessions: affectedSnap.size });
+  } catch (err) {
+    console.error('Delete speaker error:', err);
+    return res.status(503).json({ error: 'Unable to delete speaker right now.' });
+  }
+});
+
+// Admin Session Resources (slidesUrl & recordingUrl stored in _session_resources)
+app.post('/api/admin/sessions/resources', async (req, res) => {
+  const admin = await verifyAdminRequest(req, res);
+  if (!admin) return;
+
+  const sessionId = String(req.body?.sessionId || '').trim();
+  if (!/^[a-zA-Z0-9_-]{1,60}$/.test(sessionId)) {
+    return res.status(400).json({ error: 'Valid session ID is required.' });
+  }
+  const sanitizeUrl = (u) => {
+    const s = String(u || '').trim().slice(0, 500);
+    if (!s) return '';
+    return /^https?:\/\//i.test(s) ? s : '';
+  };
+  const slidesUrl = sanitizeUrl(req.body?.slidesUrl);
+  const recordingUrl = sanitizeUrl(req.body?.recordingUrl);
+
+  try {
+    const ref = db.collection('_session_resources').doc(sessionId);
+    if (!slidesUrl && !recordingUrl) {
+      await ref.delete().catch(() => {});
+    } else {
+      await ref.set({ slidesUrl, recordingUrl, updatedAt: FieldValue.serverTimestamp() });
+    }
+    invalidateCatalogCache();
+    return res.json({ ok: true, sessionId, slidesUrl, recordingUrl });
+  } catch (err) {
+    console.error('Save session resources error:', err);
+    return res.status(503).json({ error: 'Unable to save session resources right now.' });
+  }
+});
+
+// Session Ratings (1-5 stars + optional short comment)
+let ratingsCache = null;
+let ratingsCachedAt = 0;
+
+async function computeRatingsMap() {
+  const now = Date.now();
+  if (ratingsCache && now - ratingsCachedAt < 30_000) {
+    return ratingsCache;
+  }
+  const snap = await db.collection('_session_ratings').get();
+  const agg = {};
+  for (const d of snap.docs) {
+    const data = d.data() || {};
+    const sid = String(data.sessionId || '');
+    const score = Number(data.score || 0);
+    if (!sid || score < 1 || score > 5) continue;
+    if (!agg[sid]) agg[sid] = { sum: 0, count: 0 };
+    agg[sid].sum += score;
+    agg[sid].count += 1;
+  }
+  const out = {};
+  for (const [sid, v] of Object.entries(agg)) {
+    out[sid] = {
+      avg: Math.round((v.sum / v.count) * 10) / 10,
+      count: v.count,
+    };
+  }
+  ratingsCache = out;
+  ratingsCachedAt = now;
+  return out;
+}
+
+app.get('/api/sessions/ratings', async (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const ratings = await computeRatingsMap();
+    return res.json({ ratings });
+  } catch (err) {
+    console.error('Ratings fetch error:', err);
+    return res.status(503).json({ error: 'Unable to fetch ratings right now.' });
+  }
+});
+
+app.post('/api/sessions/rate', async (req, res) => {
+  const user = await verifyUserRequest(req, res);
+  if (!user) return;
+
+  const sessionId = String(req.body?.sessionId || '').trim();
+  const score = Math.round(Number(req.body?.score || 0));
+  const comment = String(req.body?.comment || '').trim().slice(0, 300);
+  if (!/^[a-zA-Z0-9_-]{1,60}$/.test(sessionId) || score < 1 || score > 5) {
+    return res.status(400).json({ error: 'Valid sessionId and score (1-5) required.' });
+  }
+
+  try {
+    const docId = `${sessionId}_${user.uid}`;
+    await db.collection('_session_ratings').doc(docId).set({
+      sessionId,
+      uid: user.uid,
+      score,
+      comment,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    ratingsCache = null;
+    ratingsCachedAt = 0;
+    const ratings = await computeRatingsMap();
+    return res.json({
+      ok: true,
+      summary: ratings[sessionId] || { avg: score, count: 1 },
+      myScore: score,
+      myComment: comment,
+    });
+  } catch (err) {
+    console.error('Session rate error:', err);
+    return res.status(503).json({ error: 'Unable to save rating right now.' });
+  }
+});
+
+// Editable Attendee Profile & Badge
+app.post('/api/badge/update', async (req, res) => {
+  const user = await verifyUserRequest(req, res);
+  if (!user) return;
+
+  const name = String(req.body?.name || '').trim().slice(0, 120);
+  const org = String(req.body?.org || '').trim().slice(0, 160);
+  const country = String(req.body?.country || '').trim().slice(0, 80);
+  if (!name || !org || !country) {
+    return res.status(400).json({ error: 'Name, organization, and country are required.' });
+  }
+
+  const isAdminUser = user.email === 'ismail.krc@gmail.com' && user.email_verified === true;
+  const ALLOWED_CATS = new Set(['Attendee', 'Speaker', 'Developer', 'Organizer']);
+  const reqCat = String(req.body?.badgeCategory || '').trim();
+
+  try {
+    const badgeRef = db.collection('badges').doc(user.uid);
+    const snap = await badgeRef.get();
+    if (!snap.exists) {
+      return res.status(404).json({ error: 'Badge not found.' });
+    }
+    const existing = snap.data() || {};
+    let nextCategory = existing.badgeCategory || 'Attendee';
+    if (ALLOWED_CATS.has(reqCat)) {
+      if (reqCat === 'Organizer' && !isAdminUser && existing.badgeCategory !== 'Organizer') {
+        nextCategory = existing.badgeCategory || 'Attendee';
+      } else {
+        nextCategory = reqCat;
+      }
+    }
+    await badgeRef.update({
+      name,
+      org,
+      country,
+      badgeCategory: nextCategory,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    invalidateOverviewCache();
+    return res.json({ ok: true, name, org, country, badgeCategory: nextCategory });
+  } catch (err) {
+    console.error('Badge update error:', err);
+    return res.status(503).json({ error: 'Unable to update badge right now.' });
   }
 });
 
@@ -910,16 +1188,34 @@ app.get('/api/public/bootstrap', async (_req, res) => {
     if (!bootstrapInflight) {
       bootstrapInflight = (async () => {
         await ensureSeedData();
-        const [sessionsSnap, speakersSnap, venuesSnap, annSnap, qSnap] = await Promise.all([
-          db.collection('sessions').get(),
-          db.collection('speakers').get(),
-          db.collection('venues').get(),
-          db.collection('announcements').get(),
-          db.collection('questions').where('approved', '==', true).get(),
-        ]);
+        const [sessionsSnap, speakersSnap, venuesSnap, annSnap, qSnap, resSnap, metaSnap] =
+          await Promise.all([
+            db.collection('sessions').get(),
+            db.collection('speakers').get(),
+            db.collection('venues').get(),
+            db.collection('announcements').get(),
+            db.collection('questions').where('approved', '==', true).get(),
+            db.collection('_session_resources').get(),
+            db.collection('_announcement_meta').get(),
+          ]);
+
+        const resourceMap = new Map();
+        resSnap.docs.forEach((d) => resourceMap.set(d.id, d.data() || {}));
+        const annMetaMap = new Map();
+        metaSnap.docs.forEach((d) => annMetaMap.set(d.id, d.data() || {}));
 
         const sessions = sessionsSnap.docs
           .map(serializeDoc)
+          .map((s) => {
+            const extra = resourceMap.get(s.id);
+            return extra
+              ? {
+                  ...s,
+                  slidesUrl: String(extra.slidesUrl || ''),
+                  recordingUrl: String(extra.recordingUrl || ''),
+                }
+              : s;
+          })
           .sort((a, b) => a.day - b.day || String(a.time).localeCompare(String(b.time)));
         const speakers = speakersSnap.docs
           .map(serializeDoc)
@@ -929,7 +1225,15 @@ app.get('/api/public/bootstrap', async (_req, res) => {
           .sort((a, b) => String(a.id).localeCompare(String(b.id)));
         const announcements = annSnap.docs
           .map(serializeDoc)
-          .map(({ authorId: _omit, ...rest }) => ({ ...rest, authorId: '' }))
+          .map(({ authorId: _omit, ...rest }) => {
+            const meta = annMetaMap.get(rest.id);
+            return {
+              ...rest,
+              authorId: '',
+              ...(meta?.targetTab ? { targetTab: String(meta.targetTab) } : {}),
+              ...(meta?.targetSessionId ? { targetSessionId: String(meta.targetSessionId) } : {}),
+            };
+          })
           .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
         const questions = qSnap.docs
           .map(serializeDoc)

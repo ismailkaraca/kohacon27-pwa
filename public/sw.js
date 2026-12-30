@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kohacon27-shell-v9';
+const CACHE_NAME = 'kohacon27-shell-v10';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -103,6 +103,8 @@ self.addEventListener('push', (event) => {
     body: 'Yeni bir konferans duyurusu yayınlandı.',
     tag: 'kohacon27-alert',
     url: '/',
+    targetTab: '',
+    targetSessionId: '',
   };
 
   if (event.data) {
@@ -113,6 +115,8 @@ self.addEventListener('push', (event) => {
         body: parsed.body || payload.body,
         tag: parsed.tag || payload.tag,
         url: parsed.url || '/',
+        targetTab: parsed.targetTab || '',
+        targetSessionId: parsed.targetSessionId || '',
       };
     } catch {
       payload.body = event.data.text() || payload.body;
@@ -126,19 +130,28 @@ self.addEventListener('push', (event) => {
       badge: '/icons/icon-192.png',
       tag: payload.tag,
       renotify: true,
-      data: { url: payload.url },
+      data: {
+        url: payload.url,
+        targetTab: payload.targetTab,
+        targetSessionId: payload.targetSessionId,
+      },
     })
   );
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || '/';
+  const data = event.notification.data || {};
+  const targetUrl = data.url || '/';
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
         if ('focus' in client) {
-          client.postMessage({ type: 'kc27-open-announcements' });
+          client.postMessage({
+            type: 'kc27-open-announcements',
+            targetTab: data.targetTab || '',
+            targetSessionId: data.targetSessionId || '',
+          });
           return client.focus();
         }
       }

@@ -182,11 +182,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [sesTitleEn, setSesTitleEn] = useState('');
   const [sesDescTr, setSesDescTr] = useState('');
   const [sesDescEn, setSesDescEn] = useState('');
+  const [sesSlidesUrl, setSesSlidesUrl] = useState('');
+  const [sesRecordingUrl, setSesRecordingUrl] = useState('');
 
   // Speaker editor state
   const [speakerQuery, setSpeakerQuery] = useState('');
   const [editingSpeakerId, setEditingSpeakerId] = useState<string | null>(null);
   const [showSpeakerForm, setShowSpeakerForm] = useState(false);
+  const [speakerBusy, setSpeakerBusy] = useState(false);
   const [spkId, setSpkId] = useState('');
   const [spkName, setSpkName] = useState('');
   const [spkInitials, setSpkInitials] = useState('');
@@ -232,6 +235,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [annBodyTr, setAnnBodyTr] = useState('');
   const [annBodyEn, setAnnBodyEn] = useState('');
   const [annTimeLabel, setAnnTimeLabel] = useState('');
+  const [annTargetTab, setAnnTargetTab] = useState<string>('');
+  const [annTargetSessionId, setAnnTargetSessionId] = useState<string>('');
 
   // Venues state
   const [editingVenue, setEditingVenue] = useState<VenueZoneItem | null>(null);
@@ -355,6 +360,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setSesTitleEn('');
     setSesDescTr('');
     setSesDescEn('');
+    setSesSlidesUrl('');
+    setSesRecordingUrl('');
     setShowSessionForm(true);
     scrollSessionForm();
   };
@@ -371,6 +378,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setSesTitleEn(s.titleEn);
     setSesDescTr(s.descTr);
     setSesDescEn(s.descEn);
+    setSesSlidesUrl(s.slidesUrl || '');
+    setSesRecordingUrl(s.recordingUrl || '');
     setShowSessionForm(true);
     scrollSessionForm();
   };
@@ -409,6 +418,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         await setDoc(doc(db, 'sessions', id), payload);
         onNotify(isTr ? 'Yeni oturum eklendi.' : 'Session created.', 'success');
       }
+      const token = await getToken();
+      await fetch('/api/admin/sessions/resources', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          sessionId: id,
+          slidesUrl: sesSlidesUrl.trim(),
+          recordingUrl: sesRecordingUrl.trim(),
+        }),
+      }).catch(() => {});
       setShowSessionForm(false);
       await invalidatePublicCache();
     } catch (err) {
@@ -498,6 +520,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const handleSaveSpeaker = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (speakerBusy) return;
     const id = editingSpeakerId || slugifyId(spkId || spkName, 'spk');
     if (!/^[a-zA-Z0-9_-]{1,60}$/.test(id)) {
       onNotify(
@@ -511,7 +534,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       spkName
         .trim()
         .split(/\s+/)
-        .map((w) => w[0])
+        .map((w) => w[0] || '')
         .join('')
     )
       .toUpperCase()
@@ -529,32 +552,57 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       id,
       name: spkName.trim().slice(0, 120),
       roleTr: spkRoleTr.trim().slice(0, 160),
-      roleEn: spkRoleEn.trim().slice(0, 160),
+      roleEn: (spkRoleEn.trim() || spkRoleTr.trim()).slice(0, 160),
       org: spkOrg.trim().slice(0, 160),
       country: spkCountry.trim().slice(0, 60),
       flag: spkFlag.trim().slice(0, 16) || '🌍',
-      initials,
+      initials: initials || 'SP',
       color: spkColor.trim().slice(0, 40) || 'bg-koha-600',
       tags: uniqueTags,
       bioTr: spkBioTr.trim().slice(0, 2500),
-      bioEn: spkBioEn.trim().slice(0, 2500),
+      bioEn: (spkBioEn.trim() || spkBioTr.trim()).slice(0, 2500),
     };
+    setSpeakerBusy(true);
     try {
-      if (editingSpeakerId) {
-        await updateDoc(doc(db, 'speakers', id), payload);
-        onNotify(isTr ? 'Konuşmacı güncellendi.' : 'Speaker updated.', 'success');
-      } else {
-        await setDoc(doc(db, 'speakers', id), payload);
-        onNotify(isTr ? 'Yeni konuşmacı eklendi.' : 'Speaker created.', 'success');
+      const token = await getToken();
+      const res = await fetch('/api/admin/speakers/save', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errBody.error || `save_speaker_failed_${res.status}`);
       }
+      onNotify(
+        editingSpeakerId
+          ? isTr
+            ? 'Konuşmacı güncellendi.'
+            : 'Speaker updated.'
+          : isTr
+          ? 'Yeni konuşmacı eklendi.'
+          : 'Speaker created.',
+        'success'
+      );
       setShowSpeakerForm(false);
-      await invalidatePublicCache();
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `speakers/${id}`);
+      const msg = err instanceof Error ? err.message : '';
+      onNotify(
+        isTr
+          ? `Konuşmacı kaydedilemedi${msg ? `: ${msg}` : '.'}`
+          : `Failed to save speaker${msg ? `: ${msg}` : '.'}`,
+        'warning'
+      );
+    } finally {
+      setSpeakerBusy(false);
     }
   };
 
   const handleDeleteSpeaker = async (sp: SpeakerItem) => {
+    if (speakerBusy) return;
     if (
       !window.confirm(
         isTr
@@ -564,18 +612,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     ) {
       return;
     }
+    setSpeakerBusy(true);
     try {
-      const affected = sessions.filter((s) => s.speakerIds.includes(sp.id));
-      for (const s of affected) {
-        await updateDoc(doc(db, 'sessions', s.id), {
-          speakerIds: s.speakerIds.filter((id) => id !== sp.id),
-        });
+      const token = await getToken();
+      const res = await fetch('/api/admin/speakers/delete', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ speakerId: sp.id }),
+      });
+      if (!res.ok) {
+        const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errBody.error || `delete_speaker_failed_${res.status}`);
       }
-      await deleteDoc(doc(db, 'speakers', sp.id));
-      await invalidatePublicCache();
       onNotify(isTr ? 'Konuşmacı silindi.' : 'Speaker deleted.', 'info');
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `speakers/${sp.id}`);
+      const msg = err instanceof Error ? err.message : '';
+      onNotify(
+        isTr
+          ? `Konuşmacı silinemedi${msg ? `: ${msg}` : '.'}`
+          : `Failed to delete speaker${msg ? `: ${msg}` : '.'}`,
+        'warning'
+      );
+    } finally {
+      setSpeakerBusy(false);
     }
   };
 
@@ -717,6 +779,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setAnnBodyTr('');
     setAnnBodyEn('');
     setAnnTimeLabel('');
+    setAnnTargetTab('');
+    setAnnTargetSessionId('');
   };
 
   const handleSaveAnnouncement = async (e: React.FormEvent) => {
@@ -747,7 +811,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             'Content-Type': 'application/json',
             Authorization: `Bearer ${token}`,
           },
-          body: JSON.stringify({ titleTr, titleEn, bodyTr, bodyEn, timeLabel }),
+          body: JSON.stringify({
+            titleTr,
+            titleEn,
+            bodyTr,
+            bodyEn,
+            timeLabel,
+            targetTab: annTargetTab,
+            targetSessionId: annTargetSessionId,
+          }),
         });
         if (!res.ok) {
           const errBody = (await res.json().catch(() => ({}))) as { error?: string };
@@ -1404,6 +1476,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   value={sesDescEn}
                   onChange={(e) => setSesDescEn(e.target.value)}
                   placeholder="Description (EN)"
+                  className="px-3 py-2 rounded-xl border border-stone-200 text-xs"
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <input
+                  type="url"
+                  maxLength={500}
+                  value={sesSlidesUrl}
+                  onChange={(e) => setSesSlidesUrl(e.target.value)}
+                  placeholder={isTr ? 'Sunum / Slayt Linki (https://...)' : 'Slides URL (https://...)'}
+                  className="px-3 py-2 rounded-xl border border-stone-200 text-xs"
+                />
+                <input
+                  type="url"
+                  maxLength={500}
+                  value={sesRecordingUrl}
+                  onChange={(e) => setSesRecordingUrl(e.target.value)}
+                  placeholder={isTr ? 'Video Kayıt Linki (https://...)' : 'Recording URL (https://...)'}
                   className="px-3 py-2 rounded-xl border border-stone-200 text-xs"
                 />
               </div>
@@ -2208,6 +2298,36 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 placeholder="Message (EN — optional)"
                 className="px-3 py-2 rounded-xl border border-stone-200 text-xs"
               />
+              {!editingAnnId && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <select
+                    value={annTargetTab}
+                    onChange={(e) => setAnnTargetTab(e.target.value)}
+                    className="px-3 py-2 rounded-xl border border-stone-200 text-xs bg-white"
+                  >
+                    <option value="">{isTr ? 'Hedef Ekran: Duyurular (varsayılan)' : 'Target Tab: Alerts (default)'}</option>
+                    <option value="schedule">{isTr ? 'Program Sekmesi' : 'Schedule Tab'}</option>
+                    <option value="speakers">{isTr ? 'Konuşmacılar Sekmesi' : 'Speakers Tab'}</option>
+                    <option value="qa">{isTr ? 'Soru-Cevap Sekmesi' : 'Q&A Tab'}</option>
+                    <option value="map">{isTr ? 'Harita & Rehber Sekmesi' : 'Map & Guide Tab'}</option>
+                    <option value="qr">{isTr ? 'QR & Yaka Kartı' : 'QR & Badge Tab'}</option>
+                  </select>
+                  {annTargetTab === 'schedule' && (
+                    <select
+                      value={annTargetSessionId}
+                      onChange={(e) => setAnnTargetSessionId(e.target.value)}
+                      className="px-3 py-2 rounded-xl border border-stone-200 text-xs bg-white"
+                    >
+                      <option value="">{isTr ? 'Tüm Program (oturum seçilmedi)' : 'All Schedule (optional session)'}</option>
+                      {sessions.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.time} — {isTr ? s.titleTr : s.titleEn}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              )}
             </div>
             <div className="flex items-center justify-between gap-2">
               <input

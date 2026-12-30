@@ -28,6 +28,13 @@ export interface SessionItem {
   titleEn: string;
   descTr: string;
   descEn: string;
+  slidesUrl?: string;
+  recordingUrl?: string;
+}
+
+export interface SessionRatingSummary {
+  avg: number;
+  count: number;
 }
 
 export interface SpeakerItem {
@@ -67,6 +74,8 @@ export interface AnnouncementItem {
   bodyTr: string;
   bodyEn: string;
   timeLabel: string;
+  targetTab?: TabKey;
+  targetSessionId?: string;
   createdAt?: unknown;
 }
 

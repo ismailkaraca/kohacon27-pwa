@@ -21,15 +21,19 @@ import {
   BellOff,
   BellRing,
   CalendarDays,
+  CalendarPlus,
   CalendarX,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
+  Code2,
+  Coffee,
   Compass,
   Download,
   Edit3,
   ExternalLink,
+  FileText,
   Globe,
   Lock,
   LogIn,
@@ -39,7 +43,10 @@ import {
   Monitor,
   Moon,
   Navigation,
+  PhoneCall,
+  PlayCircle,
   Sun,
+  Train,
   MapPin,
   MessageSquarePlus,
   Plus,
@@ -84,12 +91,14 @@ import type {
   Lang,
   QaQuestion,
   SessionItem,
+  SessionRatingSummary,
   SpeakerItem,
   TabKey,
   VenueZoneItem,
 } from './types';
 import { QrCameraScanner } from './components/QrCameraScanner';
 import { AdminDashboard } from './components/AdminDashboard';
+import { downloadSessionsIcs, getGoogleCalendarUrl } from './utils/calendar';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -310,12 +319,19 @@ export default function App() {
   const [pushBusy, setPushBusy] = useState<boolean>(false);
   const [liveAlertBanner, setLiveAlertBanner] = useState<AnnouncementItem | null>(null);
   const [resendingAnnId, setResendingAnnId] = useState<string | null>(null);
+  const [detailSession, setDetailSession] = useState<SessionItem | null>(null);
+  const [sessionRatings, setSessionRatings] = useState<Record<string, SessionRatingSummary>>({});
+  const [rateScore, setRateScore] = useState<number>(5);
+  const [rateComment, setRateComment] = useState<string>('');
+  const [rateBusy, setRateBusy] = useState<boolean>(false);
 
   const [sendNotifModalOpen, setSendNotifModalOpen] = useState<boolean>(false);
   const [sendNotifTitleTr, setSendNotifTitleTr] = useState<string>('');
   const [sendNotifTitleEn, setSendNotifTitleEn] = useState<string>('');
   const [sendNotifBodyTr, setSendNotifBodyTr] = useState<string>('');
   const [sendNotifBodyEn, setSendNotifBodyEn] = useState<string>('');
+  const [sendNotifTargetTab, setSendNotifTargetTab] = useState<string>('');
+  const [sendNotifTargetSessionId, setSendNotifTargetSessionId] = useState<string>('');
   const [sendNotifBusy, setSendNotifBusy] = useState<boolean>(false);
 
   const [sessionModalOpen, setSessionModalOpen] = useState<boolean>(false);
@@ -389,9 +405,41 @@ export default function App() {
       // ignore storage errors
     }
 
-    // Open announcements when a push notification is clicked
+    // Deep-link from URL query params (?tab=schedule&session=ses-1)
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      const qTab = sp.get('tab');
+      if (qTab && ['schedule', 'speakers', 'qr', 'map', 'qa'].includes(qTab)) {
+        setActiveTab(qTab as TabKey);
+      }
+      const qSes = sp.get('session');
+      if (qSes) {
+        setQaSession(qSes);
+      }
+    } catch {
+      // ignore URL errors
+    }
+
+    // Fetch aggregated session ratings (30s server cache)
+    fetch('/api/sessions/ratings')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { ratings?: Record<string, SessionRatingSummary> } | null) => {
+        if (d?.ratings) setSessionRatings(d.ratings);
+      })
+      .catch(() => {});
+
+    // Open target tab or announcements when a push notification is clicked
     const onSwMessage = (ev: MessageEvent) => {
-      if (ev.data && ev.data.type === 'kc27-open-announcements') openAnnRef.current();
+      if (ev.data && ev.data.type === 'kc27-open-announcements') {
+        const tTab = String(ev.data.targetTab || '');
+        const tSes = String(ev.data.targetSessionId || '');
+        if (tTab && ['schedule', 'speakers', 'qr', 'map', 'qa'].includes(tTab)) {
+          setActiveTab(tTab as TabKey);
+          if (tSes) setQaSession(tSes);
+        } else {
+          openAnnRef.current();
+        }
+      }
     };
     navigator.serviceWorker?.addEventListener('message', onSwMessage);
 
@@ -1071,21 +1119,39 @@ export default function App() {
           : 'Attendee'
         : badgeDraftCategory;
 
-    const badgeRef = doc(db, 'badges', user.uid);
     try {
-      await updateDoc(badgeRef, {
-        name: cleanName,
-        org: cleanOrg,
-        badgeCategory: allowedCat,
-        country: cleanCountry,
-        updatedAt: serverTimestamp(),
+      const token = await user.getIdToken();
+      const res = await fetch('/api/badge/update', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          name: cleanName,
+          org: cleanOrg,
+          badgeCategory: allowedCat,
+          country: cleanCountry,
+        }),
       });
+      if (!res.ok) {
+        const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errBody.error || 'badge_update_failed');
+      }
+      setBadge((prev) =>
+        prev
+          ? { ...prev, name: cleanName, org: cleanOrg, badgeCategory: allowedCat, country: cleanCountry }
+          : prev
+      );
       pushToast(
         lang === 'tr' ? 'Yaka kartı ve QR kod güncellendi.' : 'Badge & QR code updated.',
         'success'
       );
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `badges/${user.uid}`);
+    } catch {
+      pushToast(
+        lang === 'tr' ? 'Yaka kartı güncellenemedi.' : 'Could not update badge.',
+        'warning'
+      );
     }
   };
 
@@ -1640,11 +1706,56 @@ export default function App() {
     }
   };
 
+  const handleRateSession = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!detailSession || rateBusy) return;
+    const user = await ensureSignedIn();
+    if (!user) return;
+    setRateBusy(true);
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch('/api/sessions/rate', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          sessionId: detailSession.id,
+          score: rateScore,
+          comment: rateComment.trim(),
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        summary?: SessionRatingSummary;
+      };
+      if (!res.ok) {
+        pushToast(
+          lang === 'tr' ? 'Değerlendirme kaydedilemedi.' : 'Could not save rating.',
+          'warning'
+        );
+        return;
+      }
+      if (data.summary) {
+        setSessionRatings((prev) => ({ ...prev, [detailSession.id]: data.summary! }));
+      }
+      setRateComment('');
+      pushToast(
+        lang === 'tr' ? 'Değerlendirmeniz kaydedildi, teşekkürler!' : 'Thanks for your feedback!',
+        'success'
+      );
+    } finally {
+      setRateBusy(false);
+    }
+  };
+
   const sendAdminNotification = async (payload: {
     titleTr: string;
     titleEn?: string;
     bodyTr: string;
     bodyEn?: string;
+    targetTab?: string;
+    targetSessionId?: string;
   }) => {
     if (!isAdmin || !auth.currentUser) return false;
     const token = await auth.currentUser.getIdToken();
@@ -1660,6 +1771,8 @@ export default function App() {
         bodyTr: payload.bodyTr.trim().slice(0, 2000),
         bodyEn: (payload.bodyEn || payload.bodyTr).trim().slice(0, 2000),
         timeLabel: nowTimeLabel(),
+        targetTab: payload.targetTab || '',
+        targetSessionId: payload.targetSessionId || '',
       }),
     });
     if (!res.ok) {
@@ -1715,11 +1828,15 @@ export default function App() {
         titleEn: sendNotifTitleEn.trim() || titleTr,
         bodyTr,
         bodyEn: sendNotifBodyEn.trim() || bodyTr,
+        targetTab: sendNotifTargetTab,
+        targetSessionId: sendNotifTargetSessionId,
       });
       setSendNotifTitleTr('');
       setSendNotifTitleEn('');
       setSendNotifBodyTr('');
       setSendNotifBodyEn('');
+      setSendNotifTargetTab('');
+      setSendNotifTargetSessionId('');
       setSendNotifModalOpen(false);
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
@@ -2293,8 +2410,19 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => {
+                  const tTab = liveAlertBanner.targetTab;
+                  const tSes = liveAlertBanner.targetSessionId;
                   setLiveAlertBanner(null);
-                  handleOpenAnnouncements();
+                  if (tTab && ['schedule', 'speakers', 'qr', 'map', 'qa'].includes(tTab)) {
+                    setActiveTab(tTab);
+                    if (tSes) {
+                      const found = sessions.find((s) => s.id === tSes);
+                      if (found) setDetailSession(found);
+                      setQaSession(tSes);
+                    }
+                  } else {
+                    handleOpenAnnouncements();
+                  }
                 }}
                 className="text-left w-full"
               >
@@ -2527,6 +2655,38 @@ export default function App() {
                         <Star className={`w-3.5 h-3.5 ${onlyFavorites ? 'fill-current' : ''}`} />
                         {t(lang, 'mySchedule')} ({favoriteIds.length})
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const list = onlyFavorites
+                            ? sessions.filter((s) => favoriteIds.includes(s.id))
+                            : filteredSessions;
+                          if (list.length === 0) {
+                            pushToast(
+                              isTr
+                                ? 'Takvime aktarılacak oturum bulunamadı.'
+                                : 'No sessions to export.',
+                              'info'
+                            );
+                            return;
+                          }
+                          downloadSessionsIcs(
+                            list,
+                            lang,
+                            speakers,
+                            onlyFavorites ? 'kohacon27-my-schedule.ics' : 'kohacon27-schedule.ics'
+                          );
+                          pushToast(
+                            isTr ? 'Takvim (.ics) indirildi.' : 'Calendar (.ics) downloaded.',
+                            'success'
+                          );
+                        }}
+                        title={isTr ? 'Takvime Aktar (.ics)' : 'Export to Calendar (.ics)'}
+                        className="shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-white text-slate-700 border border-stone-200 hover:bg-stone-50 transition"
+                      >
+                        <CalendarPlus className="w-3.5 h-3.5 text-koha-600" />
+                        <span className="hidden sm:inline">.ics</span>
+                      </button>
                     </div>
                   </div>
 
@@ -2665,14 +2825,43 @@ export default function App() {
                                 </button>
                               </div>
 
-                              <div>
-                                <h3 className="text-sm font-bold text-slate-900 leading-snug">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRateScore(5);
+                                  setRateComment('');
+                                  setDetailSession(s);
+                                }}
+                                className="text-left w-full group"
+                              >
+                                <h3 className="text-sm font-bold text-slate-900 group-hover:text-koha-600 leading-snug transition">
                                   {isTr ? s.titleTr : s.titleEn}
                                 </h3>
-                                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                                <p className="text-xs text-slate-600 mt-1 leading-relaxed line-clamp-2">
                                   {isTr ? s.descTr : s.descEn}
                                 </p>
-                              </div>
+                                {(sessionRatings[s.id] || s.slidesUrl || s.recordingUrl) && (
+                                  <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                                    {sessionRatings[s.id] && (
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
+                                        ★ {sessionRatings[s.id].avg} ({sessionRatings[s.id].count})
+                                      </span>
+                                    )}
+                                    {s.slidesUrl && (
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-stone-100 text-slate-700 text-[10px] font-bold">
+                                        <FileText className="w-3 h-3 text-koha-600" />
+                                        {isTr ? 'Sunum' : 'Slides'}
+                                      </span>
+                                    )}
+                                    {s.recordingUrl && (
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-stone-100 text-slate-700 text-[10px] font-bold">
+                                        <PlayCircle className="w-3 h-3 text-rose-600" />
+                                        {isTr ? 'Kayıt' : 'Video'}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                              </button>
                             </div>
 
                             <div className="pt-2.5 border-t border-stone-100 flex items-center justify-between gap-2">
@@ -2695,17 +2884,39 @@ export default function App() {
                                   </button>
                                 ))}
                               </div>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setQaSession(s.id);
-                                  setActiveTab('qa');
-                                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                                }}
-                                className="text-[11px] font-bold text-koha-600 hover:text-koha-700 shrink-0 flex items-center gap-1"
+                              <div className="flex items-center gap-2 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    downloadSessionsIcs(
+                                      [s],
+                                      lang,
+                                      speakers,
+                                      `${s.id}.ics`
+                                    );
+                                    pushToast(
+                                      isTr ? 'Oturum takvime indirildi.' : 'Session added to .ics.',
+                                      'success'
+                                    );
+                                  }}
+                                  title={isTr ? 'Takvime Ekle (.ics)' : 'Add to Calendar (.ics)'}
+                                  className="p-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-slate-700 transition"
+                                  aria-label="Add to Calendar"
+                                >
+                                  <CalendarPlus className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setQaSession(s.id);
+                                    setActiveTab('qa');
+                                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                                  }}
+                                  className="text-[11px] font-bold text-koha-600 hover:text-koha-700 shrink-0 flex items-center gap-1"
                               >
                                 {t(lang, 'askQa')} <ArrowRight className="w-3 h-3" />
                               </button>
+                              </div>
                             </div>
                           </article>
                         );
@@ -3549,6 +3760,66 @@ export default function App() {
                   </a>
                 </div>
                 </div>
+
+                {/* Practical Info & Istanbul Guide */}
+                <div className="pt-2 space-y-3">
+                  <div>
+                    <h3 className="text-base font-extrabold text-slate-900">
+                      {isTr ? 'Pratik Bilgiler & İstanbul Rehberi' : 'Practical Info & Istanbul Guide'}
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      {isTr
+                        ? 'Rami Kütüphanesi ulaşım, yeme-içme, Hackfest masaları ve acil iletişim bilgileri'
+                        : 'Transport, dining, Hackfest developer links, and helpdesk contacts'}
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+                    <div className="bg-white rounded-2xl border border-stone-200 p-4 shadow-sm space-y-2">
+                      <div className="flex items-center gap-2 text-koha-600 font-bold text-xs">
+                        <Train className="w-4 h-4 shrink-0" />
+                        <span>{isTr ? 'Ulaşım & Havaalanı' : 'Transit & Airports'}</span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 leading-relaxed">
+                        {isTr
+                          ? 'T4 Tramvay (Rami durağı, 4 dk yürüyüş) ve M1A/M1B Metro (Sağmalcılar / Uluyol). IST Havalimanı ~35 dk, SAW ~55 dk.'
+                          : 'T4 Tram (Rami stop, 4 min walk) and M1A/M1B Metro. Istanbul Airport (IST) ~35 min, Sabiha Gökçen (SAW) ~55 min.'}
+                      </p>
+                    </div>
+                    <div className="bg-white rounded-2xl border border-stone-200 p-4 shadow-sm space-y-2">
+                      <div className="flex items-center gap-2 text-koha-600 font-bold text-xs">
+                        <Coffee className="w-4 h-4 shrink-0" />
+                        <span>{isTr ? 'Yeme-İçme & Kahve' : 'Dining & Coffee'}</span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 leading-relaxed">
+                        {isTr
+                          ? 'Rami Orta Avlu kafeleri (08:30–22:00) ve konferans öğle ikramları Doğu Avlu alanında 12:30–14:00 arasıdır.'
+                          : 'Central Courtyard cafes (08:30–22:00) and conference lunch catering in the East Courtyard from 12:30 to 14:00.'}
+                      </p>
+                    </div>
+                    <div className="bg-white rounded-2xl border border-stone-200 p-4 shadow-sm space-y-2">
+                      <div className="flex items-center gap-2 text-koha-600 font-bold text-xs">
+                        <Code2 className="w-4 h-4 shrink-0" />
+                        <span>{isTr ? 'Hackfest & Geliştirici' : 'Hackfest & Dev Links'}</span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 leading-relaxed">
+                        {isTr
+                          ? 'Batı Kanadı masalarında her masada priz ve yüksek hızlı fiber mevcut. Bugzilla ve Koha Testing Docker için Danışma ile görüşün.'
+                          : 'West Wing tables include power strips and gigabit Wi-Fi. Visit the Info Desk for Bugzilla & Koha Testing Docker mentoring.'}
+                      </p>
+                    </div>
+                    <div className="bg-white rounded-2xl border border-stone-200 p-4 shadow-sm space-y-2">
+                      <div className="flex items-center gap-2 text-koha-600 font-bold text-xs">
+                        <PhoneCall className="w-4 h-4 shrink-0" />
+                        <span>{isTr ? 'Danışma & Acil Durum' : 'Helpdesk & Emergency'}</span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 leading-relaxed">
+                        {isTr
+                          ? 'Kayıt & Danışma Masası (08:30–18:00). Acil Yardım: 112 • Konum: Yeni Rami Mah., Rami Kışla Cd. 98/1, Eyüpsultan.'
+                          : 'Registration & Info Desk (08:30–18:00). Emergency: 112 • Address: Rami Kışla Cd. 98/1, Eyüpsultan, İstanbul.'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
               </section>
             )}
 
@@ -4197,6 +4468,34 @@ export default function App() {
                   className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs focus:outline-none focus:ring-2 focus:ring-rose-500/30 focus:border-rose-500 resize-none"
                 />
               </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <select
+                  value={sendNotifTargetTab}
+                  onChange={(e) => setSendNotifTargetTab(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs bg-white"
+                >
+                  <option value="">{isTr ? 'Hedef Ekran: Duyurular' : 'Target: Alerts (default)'}</option>
+                  <option value="schedule">{isTr ? 'Program Sekmesi' : 'Schedule Tab'}</option>
+                  <option value="speakers">{isTr ? 'Konuşmacılar Sekmesi' : 'Speakers Tab'}</option>
+                  <option value="qa">{isTr ? 'Soru-Cevap Sekmesi' : 'Q&A Tab'}</option>
+                  <option value="map">{isTr ? 'Harita & Rehber' : 'Map & Guide'}</option>
+                  <option value="qr">{isTr ? 'QR & Yaka Kartı' : 'QR & Badge'}</option>
+                </select>
+                {sendNotifTargetTab === 'schedule' && (
+                  <select
+                    value={sendNotifTargetSessionId}
+                    onChange={(e) => setSendNotifTargetSessionId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs bg-white"
+                  >
+                    <option value="">{isTr ? 'Tüm Program' : 'All Schedule'}</option>
+                    {sessions.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.time} — {isTr ? s.titleTr : s.titleEn}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
 
               <div className="flex items-center gap-2 pt-1">
                 <button
@@ -4844,6 +5143,160 @@ export default function App() {
               >
                 {isTr ? 'Şimdilik Kapat' : 'Close for now'}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Session Detail & Rating Modal */}
+      {detailSession && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="px-5 py-4 border-b border-stone-200 flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                  <span className="px-2 py-0.5 rounded-md bg-stone-100 text-slate-700 text-[10px] font-bold">
+                    Day {detailSession.day} • {detailSession.time}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-md bg-bosphorus-50 text-bosphorus-700 text-[10px] font-bold">
+                    {detailSession.hall}
+                  </span>
+                  {sessionRatings[detailSession.id] && (
+                    <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
+                      ★ {sessionRatings[detailSession.id].avg} ({sessionRatings[detailSession.id].count})
+                    </span>
+                  )}
+                </div>
+                <h3 className="text-base font-extrabold text-slate-900 leading-snug">
+                  {isTr ? detailSession.titleTr : detailSession.titleEn}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailSession(null)}
+                className="p-2 rounded-xl bg-stone-100 text-slate-600 shrink-0"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-4">
+              <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-line">
+                {isTr ? detailSession.descTr : detailSession.descEn}
+              </p>
+
+              {(detailSession.slidesUrl || detailSession.recordingUrl) && (
+                <div className="flex flex-wrap gap-2">
+                  {detailSession.slidesUrl && (
+                    <a
+                      href={detailSession.slidesUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-koha-50 border border-koha-200 text-koha-700 text-xs font-bold hover:bg-koha-100 transition"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      {isTr ? 'Sunumu Aç' : 'Open Slides'}
+                    </a>
+                  )}
+                  {detailSession.recordingUrl && (
+                    <a
+                      href={detailSession.recordingUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold hover:bg-rose-100 transition"
+                    >
+                      <PlayCircle className="w-3.5 h-3.5" />
+                      {isTr ? 'Kaydı İzle' : 'Watch Recording'}
+                    </a>
+                  )}
+                </div>
+              )}
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadSessionsIcs([detailSession], lang, speakers, `${detailSession.id}.ics`);
+                    pushToast(
+                      isTr ? 'Oturum takvime (.ics) indirildi.' : 'Downloaded .ics file.',
+                      'success'
+                    );
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-800 text-xs font-bold transition"
+                >
+                  <CalendarPlus className="w-3.5 h-3.5 text-koha-600" />
+                  {isTr ? 'Takvime Ekle (.ics)' : 'Add to Calendar (.ics)'}
+                </button>
+                <a
+                  href={getGoogleCalendarUrl(detailSession, lang)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-800 text-xs font-bold transition"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 text-koha-600" />
+                  Google Calendar
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const sid = detailSession.id;
+                    setDetailSession(null);
+                    setQaSession(sid);
+                    setActiveTab('qa');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-koha-600 hover:bg-koha-700 text-white text-xs font-bold transition"
+                >
+                  <MessageSquarePlus className="w-3.5 h-3.5" />
+                  {t(lang, 'askQa')}
+                </button>
+              </div>
+
+              <form
+                onSubmit={(e) => void handleRateSession(e)}
+                className="p-3.5 rounded-2xl bg-rami-bg border border-stone-200 space-y-2.5"
+              >
+                <p className="text-xs font-extrabold text-slate-900">
+                  {isTr ? 'Oturumu Değerlendir' : 'Rate this Session'}
+                </p>
+                <div className="flex items-center gap-1.5">
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button
+                      key={star}
+                      type="button"
+                      onClick={() => setRateScore(star)}
+                      className={`p-1.5 rounded-lg transition ${
+                        star <= rateScore
+                          ? 'text-amber-500 bg-amber-50'
+                          : 'text-slate-400 hover:text-amber-400'
+                      }`}
+                      aria-label={`${star} stars`}
+                    >
+                      <Star className={`w-5 h-5 ${star <= rateScore ? 'fill-current' : ''}`} />
+                    </button>
+                  ))}
+                  <span className="text-xs font-bold text-slate-600 ml-1">{rateScore}/5</span>
+                </div>
+                <textarea
+                  rows={2}
+                  maxLength={300}
+                  value={rateComment}
+                  onChange={(e) => setRateComment(e.target.value)}
+                  placeholder={isTr ? 'Kısa geri bildiriminiz (opsiyonel)...' : 'Short feedback (optional)...'}
+                  className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-white text-xs resize-none"
+                />
+                <button
+                  type="submit"
+                  disabled={rateBusy}
+                  className="w-full py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-bold transition"
+                >
+                  {rateBusy
+                    ? t(lang, 'pushWorking')
+                    : isTr
+                    ? 'Puanı Gönder'
+                    : 'Submit Rating'}
+                </button>
+              </form>
             </div>
           </div>
         </div>
