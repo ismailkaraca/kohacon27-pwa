@@ -373,6 +373,34 @@ export default function App() {
       setInstallPrompt(null);
       setIsStandalone(true);
       setPwaModalOpen(false);
+      notifEnabledRef.current = true;
+      setNotifEnabled(true);
+      if (auth.currentUser) {
+        try {
+          localStorage.removeItem(`kc27_notif_optout_${auth.currentUser.uid}`);
+        } catch {
+          // ignore storage errors
+        }
+      }
+      if ('Notification' in window && Notification.permission === 'default') {
+        void Notification.requestPermission()
+          .then((perm) => {
+            setNotifPerm(perm);
+            if (auth.currentUser) {
+              void syncPushEnrollment(auth.currentUser, {
+                requestBrowserPerm: false,
+                forceSync: true,
+              }).then((mode) => setPushSubscribed(mode === 'webpush'));
+            }
+          })
+          .catch(() => {});
+      } else if (auth.currentUser) {
+        void syncPushEnrollment(auth.currentUser, {
+          requestBrowserPerm: false,
+          forceSync: true,
+        }).then((mode) => setPushSubscribed(mode === 'webpush'));
+      }
+      setNotifWelcomeModalOpen(true);
     };
     const refreshPerm = () => setNotifPerm(readNotifPerm());
     const onVisible = () => {
@@ -1537,14 +1565,27 @@ export default function App() {
       setPushSubscribed(false);
       return;
     }
-    const optedOut = localStorage.getItem(`kc27_notif_optout_${authUser.uid}`) === '1';
+    let optedOut = localStorage.getItem(`kc27_notif_optout_${authUser.uid}`) === '1';
+    const standaloneNow = detectStandalone();
+    if (standaloneNow && optedOut && localStorage.getItem(`kc27_standalone_init_${authUser.uid}`) !== '1') {
+      try {
+        localStorage.removeItem(`kc27_notif_optout_${authUser.uid}`);
+        localStorage.setItem(`kc27_standalone_init_${authUser.uid}`, '1');
+      } catch {
+        // ignore storage errors
+      }
+      optedOut = false;
+    }
     if (optedOut) {
       setPushSubscribed(false);
       setNotifEnabled(false);
       return;
     }
-    void syncPushEnrollment(authUser, { requestBrowserPerm: false }).then((mode) => {
-      if (active) setPushSubscribed(mode === 'webpush');
+    void syncPushEnrollment(authUser, { requestBrowserPerm: standaloneNow }).then((mode) => {
+      if (active) {
+        setPushSubscribed(mode === 'webpush');
+        setNotifPerm(readNotifPerm());
+      }
     });
     return () => {
       active = false;
@@ -2090,7 +2131,30 @@ export default function App() {
     const { outcome } = await installPrompt.userChoice;
     if (outcome === 'accepted') {
       setInstallPrompt(null);
+      setIsStandalone(true);
       setPwaModalOpen(false);
+      notifEnabledRef.current = true;
+      setNotifEnabled(true);
+      if ('Notification' in window && Notification.permission === 'default') {
+        await Notification.requestPermission().catch(() => {});
+        setNotifPerm(readNotifPerm());
+      }
+      if (authUser) {
+        try {
+          localStorage.removeItem(`kc27_notif_optout_${authUser.uid}`);
+        } catch {
+          // ignore storage errors
+        }
+        const mode = await syncPushEnrollment(authUser, {
+          requestBrowserPerm: false,
+          forceSync: true,
+        });
+        setPushSubscribed(mode === 'webpush');
+        if (readNotifPerm() === 'granted') {
+          showImmediateWelcomeNotification(lang);
+          pushToast(t(lang, 'pushEnabledToast'), 'success');
+        }
+      }
     }
   };
 
