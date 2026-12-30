@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kohacon27-shell-v7';
+const CACHE_NAME = 'kohacon27-shell-v8';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -136,6 +136,7 @@ self.addEventListener('notificationclick', (event) => {
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
         if ('focus' in client) {
+          client.postMessage({ type: 'kc27-open-announcements' });
           return client.focus();
         }
       }

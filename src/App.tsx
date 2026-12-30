@@ -36,6 +36,10 @@ import {
   LogOut,
   Mail,
   Map as MapIcon,
+  Monitor,
+  Moon,
+  Navigation,
+  Sun,
   MapPin,
   MessageSquarePlus,
   Plus,
@@ -104,6 +108,40 @@ function tsToMillis(val: unknown): number {
     return (val as { toMillis: () => number }).toMillis();
   }
   return 0;
+}
+
+type ThemePref = 'auto' | 'light' | 'dark';
+type NotifPerm = NotificationPermission | 'unsupported';
+
+function readNotifPerm(): NotifPerm {
+  if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
+  return Notification.permission;
+}
+
+function detectStandalone(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    window.matchMedia?.('(display-mode: window-controls-overlay)').matches ||
+    (navigator as Navigator & { standalone?: boolean }).standalone === true
+  );
+}
+
+function isIosDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return (
+    /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  );
+}
+
+function readThemePref(): ThemePref {
+  try {
+    const v = localStorage.getItem('kc27_theme');
+    return v === 'light' || v === 'dark' ? v : 'auto';
+  } catch {
+    return 'auto';
+  }
 }
 
 function annVersionKey(a: AnnouncementItem): string {
@@ -220,6 +258,10 @@ export default function App() {
 
   const [pwaModalOpen, setPwaModalOpen] = useState<boolean>(false);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isStandalone, setIsStandalone] = useState<boolean>(() => detectStandalone());
+  const [notifPerm, setNotifPerm] = useState<NotifPerm>(() => readNotifPerm());
+  const [themePref, setThemePref] = useState<ThemePref>(() => readThemePref());
+  const openAnnRef = useRef<() => void>(() => {});
   const [isOffline, setIsOffline] = useState<boolean>(!navigator.onLine);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
@@ -311,13 +353,83 @@ export default function App() {
     };
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
+    const onInstalled = () => {
+      setInstallPrompt(null);
+      setIsStandalone(true);
+      setPwaModalOpen(false);
+    };
+    const refreshPerm = () => setNotifPerm(readNotifPerm());
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refreshPerm();
+    };
     window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onInstalled);
+    window.addEventListener('focus', refreshPerm);
+    document.addEventListener('visibilitychange', onVisible);
+    let permStatus: PermissionStatus | null = null;
+    navigator.permissions
+      ?.query({ name: 'notifications' as PermissionName })
+      .then((st) => {
+        permStatus = st;
+        st.onchange = refreshPerm;
+      })
+      .catch(() => {});
+    const standaloneMq = window.matchMedia?.('(display-mode: standalone)');
+    const onStandaloneChange = () => setIsStandalone(detectStandalone());
+    standaloneMq?.addEventListener?.('change', onStandaloneChange);
+
+    // First open: immediately recommend installing the app (once per session)
+    let installTimer: number | undefined;
+    try {
+      if (!detectStandalone() && sessionStorage.getItem('kc27_install_prompted') !== '1') {
+        sessionStorage.setItem('kc27_install_prompted', '1');
+        installTimer = window.setTimeout(() => setPwaModalOpen(true), 700);
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    // Open announcements when a push notification is clicked
+    const onSwMessage = (ev: MessageEvent) => {
+      if (ev.data && ev.data.type === 'kc27-open-announcements') openAnnRef.current();
+    };
+    navigator.serviceWorker?.addEventListener('message', onSwMessage);
+
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onInstalled);
+      window.removeEventListener('focus', refreshPerm);
+      document.removeEventListener('visibilitychange', onVisible);
+      if (permStatus) permStatus.onchange = null;
+      standaloneMq?.removeEventListener?.('change', onStandaloneChange);
+      if (installTimer) window.clearTimeout(installTimer);
+      navigator.serviceWorker?.removeEventListener('message', onSwMessage);
     };
   }, []);
+
+  // Theme: follow the device by default, optional manual override
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const apply = () => {
+      const dark = themePref === 'dark' || (themePref === 'auto' && mq.matches);
+      document.documentElement.classList.toggle('dark', dark);
+      document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+      document
+        .querySelector('meta[name="theme-color"]')
+        ?.setAttribute('content', dark ? '#0b1120' : '#2E7D32');
+    };
+    apply();
+    try {
+      if (themePref === 'auto') localStorage.removeItem('kc27_theme');
+      else localStorage.setItem('kc27_theme', themePref);
+    } catch {
+      // ignore storage errors
+    }
+    mq.addEventListener('change', apply);
+    return () => mq.removeEventListener('change', apply);
+  }, [themePref]);
 
   useEffect(() => {
     notifEnabledRef.current = notifEnabled;
@@ -455,9 +567,18 @@ export default function App() {
       const optedOut = localStorage.getItem(`kc27_notif_optout_${user.uid}`) === '1';
       setNotifEnabled(!optedOut);
       notifEnabledRef.current = !optedOut;
-      if (!optedOut) {
+      {
         const welcomeSeen = localStorage.getItem(`kc27_notif_welcome_${user.uid}`) === '1';
-        if (!welcomeSeen) {
+        const fullyOn = !optedOut && readNotifPerm() === 'granted';
+        let naggedThisSession = false;
+        try {
+          naggedThisSession = sessionStorage.getItem('kc27_notif_nag') === '1';
+          if (!fullyOn) sessionStorage.setItem('kc27_notif_nag', '1');
+        } catch {
+          // ignore storage errors
+        }
+        // Always ask again (once per session) while alerts are off
+        if (!welcomeSeen || (!fullyOn && !naggedThisSession)) {
           setNotifWelcomeModalOpen(true);
         }
       }
@@ -1169,6 +1290,7 @@ export default function App() {
     }
     setAnnModalOpen(true);
   };
+  openAnnRef.current = handleOpenAnnouncements;
 
   const showImmediateWelcomeNotification = (targetLang: Lang) => {
     const titleTr = 'KohaCon27 İstanbul Bildirimleri Aktif';
@@ -1216,6 +1338,7 @@ export default function App() {
       Notification.permission === 'default'
     ) {
       await Notification.requestPermission().catch(() => {});
+      setNotifPerm(readNotifPerm());
     }
 
     const syncKey = `kc27_push_sync_${user.uid}`;
@@ -1366,6 +1489,7 @@ export default function App() {
   const handleConfirmWelcomeNotifications = async () => {
     if ('Notification' in window && Notification.permission === 'default') {
       await Notification.requestPermission().catch(() => {});
+      setNotifPerm(readNotifPerm());
     }
     if (!authUser) {
       setNotifWelcomeModalOpen(false);
@@ -1443,6 +1567,7 @@ export default function App() {
     if (!notifEnabled) {
       if ('Notification' in window && Notification.permission === 'default') {
         await Notification.requestPermission().catch(() => {});
+      setNotifPerm(readNotifPerm());
       }
       setPushBusy(true);
       try {
@@ -1789,6 +1914,59 @@ export default function App() {
     }
   };
 
+  const enableNotificationsFromBar = async () => {
+    if (notifPerm === 'unsupported') {
+      pushToast(
+        isIosDevice()
+          ? lang === 'tr'
+            ? 'iPhone / iPad için önce Safari Paylaş → "Ana Ekrana Ekle" ile uygulamayı kurun, sonra bildirimleri açın.'
+            : 'On iPhone / iPad, first add the app to your Home Screen via Safari Share, then enable alerts.'
+          : lang === 'tr'
+          ? 'Bu tarayıcı bildirimleri desteklemiyor.'
+          : 'This browser does not support notifications.',
+        'warning'
+      );
+      return;
+    }
+    if (Notification.permission === 'denied') {
+      setNotifPerm('denied');
+      pushToast(
+        lang === 'tr'
+          ? 'Bildirimler tarayıcıda engelli. Adres çubuğundaki kilit/ayarlar simgesinden "Bildirimler → İzin ver" seçin, sonra sayfayı yenileyin.'
+          : 'Notifications are blocked. Use the lock/settings icon in the address bar → Notifications → Allow, then reload.',
+        'warning'
+      );
+      return;
+    }
+    if (Notification.permission === 'default') {
+      await Notification.requestPermission().catch(() => {});
+      setNotifPerm(readNotifPerm());
+    }
+    const user = authUser || (await ensureSignedIn());
+    if (!user) return;
+    setPushBusy(true);
+    try {
+      localStorage.removeItem(`kc27_notif_optout_${user.uid}`);
+      localStorage.setItem(`kc27_notif_welcome_${user.uid}`, '1');
+      notifEnabledRef.current = true;
+      setNotifEnabled(true);
+      const mode = await syncPushEnrollment(user, { requestBrowserPerm: false, forceSync: true });
+      setNotifPerm(readNotifPerm());
+      if (readNotifPerm() === 'granted') showImmediateWelcomeNotification(lang);
+      pushToast(
+        mode === 'webpush' ? t(lang, 'pushEnabledToast') : t(lang, 'notifWelcomeNotice'),
+        'success'
+      );
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const alertsOff = notifPerm !== 'granted' || (Boolean(authUser) && !notifEnabled);
+
+  const cycleTheme = () =>
+    setThemePref((p) => (p === 'auto' ? 'dark' : p === 'dark' ? 'light' : 'auto'));
+
   const handleTriggerInstall = async () => {
     if (!installPrompt) return;
     await installPrompt.prompt();
@@ -1972,12 +2150,36 @@ export default function App() {
 
             <button
               type="button"
+              onClick={cycleTheme}
+              className="p-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-700 border border-stone-200 transition"
+              aria-label={`Theme: ${themePref}`}
+              title={
+                themePref === 'auto'
+                  ? isTr ? 'Tema: Cihaz varsayılanı' : 'Theme: Device default'
+                  : themePref === 'dark'
+                  ? isTr ? 'Tema: Karanlık' : 'Theme: Dark'
+                  : isTr ? 'Tema: Aydınlık' : 'Theme: Light'
+              }
+            >
+              {themePref === 'auto' ? (
+                <Monitor className="w-4 h-4" />
+              ) : themePref === 'dark' ? (
+                <Moon className="w-4 h-4" />
+              ) : (
+                <Sun className="w-4 h-4" />
+              )}
+            </button>
+
+            {!isStandalone && (
+            <button
+              type="button"
               onClick={() => setPwaModalOpen(true)}
               className="p-2 rounded-xl bg-koha-50 hover:bg-koha-100 text-koha-700 border border-koha-100 transition"
               aria-label="Install App"
             >
               <Download className="w-4 h-4" />
             </button>
+            )}
 
             <button
               type="button"
@@ -2026,6 +2228,31 @@ export default function App() {
 
       {/* Top Banners Container */}
       <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8">
+        {/* Persistent Alerts-Off Bar */}
+        {alertsOff && (
+          <div className="mt-3 px-3.5 py-2.5 rounded-2xl bg-rose-600 text-white text-xs font-semibold flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-sm">
+            <div className="flex items-start gap-2 min-w-0">
+              <BellOff className="w-4 h-4 shrink-0 mt-0.5" />
+              <span className="leading-snug">
+                {notifPerm === 'denied'
+                  ? t(lang, 'alertsOffBlocked')
+                  : isIosDevice() && notifPerm === 'unsupported'
+                  ? t(lang, 'alertsOffIos')
+                  : t(lang, 'alertsOffBar')}
+              </span>
+            </div>
+            <button
+              type="button"
+              disabled={pushBusy}
+              onClick={() => void enableNotificationsFromBar()}
+              className="shrink-0 px-3.5 py-1.5 rounded-xl bg-white text-rose-700 hover:bg-rose-50 font-extrabold text-[11px] disabled:opacity-60 flex items-center justify-center gap-1.5 whitespace-nowrap"
+            >
+              <BellRing className="w-3.5 h-3.5" />
+              {pushBusy ? t(lang, 'pushWorking') : t(lang, 'alertsOffBtn')}
+            </button>
+          </div>
+        )}
+
         {/* Offline Banner */}
         {isOffline && (
           <div className="mt-3 px-3.5 py-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold flex items-center gap-2">
@@ -3841,6 +4068,15 @@ export default function App() {
               <h3 className="text-base font-extrabold text-slate-900">{t(lang, 'pwaTitle')}</h3>
               <p className="text-xs text-slate-600 mt-1">{t(lang, 'pwaDesc')}</p>
             </div>
+            <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 text-[11px] font-bold leading-relaxed flex items-start gap-2">
+              <BellRing className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+              <span>{t(lang, 'pwaNotifPitch')}</span>
+            </div>
+            <ul className="text-[11px] text-slate-700 space-y-1 list-disc pl-4">
+              <li>{t(lang, 'pwaBenefit1')}</li>
+              <li>{t(lang, 'pwaBenefit2')}</li>
+              <li>{t(lang, 'pwaBenefit3')}</li>
+            </ul>
             <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-koha-50 border border-koha-100 text-koha-700 text-[11px] font-bold">
               <span className="w-2 h-2 rounded-full bg-koha-600" /> {t(lang, 'pwaReady')}
             </div>
@@ -3862,6 +4098,12 @@ export default function App() {
                   <strong>Android (Chrome):</strong> <em>⋮ Menu</em> →{' '}
                   <em>&quot;Install App / Uygulamayı Yükle&quot;</em>.
                 </p>
+                <p>
+                  <strong>{isTr ? 'Masaüstü (Chrome / Edge):' : 'Desktop (Chrome / Edge):'}</strong>{' '}
+                  {isTr
+                    ? 'Adres çubuğundaki "Yükle" simgesine tıklayın.'
+                    : 'Click the "Install" icon in the address bar.'}
+                </p>
               </div>
             )}
             <button
@@ -3869,7 +4111,7 @@ export default function App() {
               onClick={() => setPwaModalOpen(false)}
               className="w-full py-2.5 rounded-xl bg-koha-600 hover:bg-koha-700 text-white font-bold text-xs transition"
             >
-              {t(lang, 'understood')}
+              {installPrompt ? (isTr ? 'Daha Sonra' : 'Maybe Later') : t(lang, 'understood')}
             </button>
           </div>
         </div>
