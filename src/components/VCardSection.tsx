@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import { Contact, Download, Eye, EyeOff, Save } from 'lucide-react';
+import { Contact, Download, Eye, EyeOff, Maximize2, Save, Share2, Sun, X } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import type { AttendeeBadge, Lang } from '../types';
 
 interface VCardState {
+  org: string;
   title: string;
   phone: string;
   email: string;
@@ -25,11 +26,22 @@ function escapeVCard(v: string): string {
   return v.replace(/\\/g, '\\\\').replace(/\r?\n/g, ' ').replace(/;/g, '\\;').replace(/,/g, '\\,');
 }
 
+function splitName(fullName: string): { first: string; last: string } {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length <= 1) return { first: parts[0] || '', last: '' };
+  const last = parts[parts.length - 1];
+  const first = parts.slice(0, -1).join(' ');
+  return { first, last };
+}
+
 export const VCardSection: React.FC<VCardSectionProps> = ({ user, badge, lang, onNotify }) => {
   const isTr = lang === 'tr';
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const fullCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [busy, setBusy] = useState(false);
+  const [fullscreenOpen, setFullscreenOpen] = useState(false);
   const [data, setData] = useState<VCardState>({
+    org: badge.org || '',
     title: '',
     phone: '',
     email: user.email || '',
@@ -51,6 +63,7 @@ export const VCardSection: React.FC<VCardSectionProps> = ({ user, badge, lang, o
         if (!active || !d?.vcard) return;
         const v = d.vcard;
         setData({
+          org: String(v.org || badge.org || ''),
           title: String(v.title || ''),
           phone: String(v.phone || ''),
           email: String(v.email || user.email || ''),
@@ -64,22 +77,26 @@ export const VCardSection: React.FC<VCardSectionProps> = ({ user, badge, lang, o
     return () => {
       active = false;
     };
-  }, [user]);
+  }, [user, badge.org]);
 
+  const effectiveOrg = data.org.trim() || badge.org || '';
+
+  // RFC 2426 vCard 3.0 formatted with N:Last;First;;; so iOS/Android camera offers "Create New Contact"
   const vcardText = useMemo(() => {
+    const { first, last } = splitName(badge.name);
     const lines = [
       'BEGIN:VCARD',
       'VERSION:3.0',
-      `FN:${escapeVCard(badge.name)}`,
-      `N:${escapeVCard(badge.name)};;;;`,
-      `ORG:${escapeVCard(badge.org)}`,
+      `N:${escapeVCard(last)};${escapeVCard(first)};;;`,
+      `FN:${escapeVCard(badge.name.trim())}`,
     ];
+    if (effectiveOrg) lines.push(`ORG:${escapeVCard(effectiveOrg)}`);
     if (data.title.trim()) lines.push(`TITLE:${escapeVCard(data.title.trim())}`);
     if (data.sharePhone && data.phone.trim()) {
-      lines.push(`TEL;TYPE=CELL:${data.phone.trim().replace(/\s+/g, '')}`);
+      lines.push(`TEL;TYPE=CELL,VOICE:${data.phone.trim().replace(/\s+/g, '')}`);
     }
     if (data.shareEmail && data.email.trim()) {
-      lines.push(`EMAIL:${data.email.trim()}`);
+      lines.push(`EMAIL;TYPE=INTERNET:${data.email.trim()}`);
     }
     if (data.shareWebsite && data.website.trim()) {
       const url = /^https?:\/\//i.test(data.website.trim())
@@ -90,17 +107,44 @@ export const VCardSection: React.FC<VCardSectionProps> = ({ user, badge, lang, o
     lines.push(`NOTE:KohaCon27 Istanbul (${badge.regId})`);
     lines.push('END:VCARD');
     return lines.join('\r\n');
-  }, [badge, data]);
+  }, [badge.name, badge.regId, effectiveOrg, data]);
 
+  // Render inline QR
   useEffect(() => {
     if (!canvasRef.current) return;
     QRCode.toCanvas(canvasRef.current, vcardText, {
-      width: 210,
-      margin: 2,
+      width: 220,
+      margin: 3,
       errorCorrectionLevel: 'M',
-      color: { dark: '#0f172a', light: '#ffffff' },
+      color: { dark: '#000000', light: '#ffffff' },
     }).catch(() => {});
   }, [vcardText]);
+
+  // Render fullscreen QR + keep screen awake (Wake Lock API)
+  useEffect(() => {
+    if (!fullscreenOpen) return;
+    if (fullCanvasRef.current) {
+      QRCode.toCanvas(fullCanvasRef.current, vcardText, {
+        width: 380,
+        margin: 3,
+        errorCorrectionLevel: 'M',
+        color: { dark: '#000000', light: '#ffffff' },
+      }).catch(() => {});
+    }
+    let wakeLock: { release: () => Promise<void> } | null = null;
+    const nav = navigator as Navigator & {
+      wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+    };
+    nav.wakeLock
+      ?.request('screen')
+      .then((wl) => {
+        wakeLock = wl;
+      })
+      .catch(() => {});
+    return () => {
+      wakeLock?.release().catch(() => {});
+    };
+  }, [fullscreenOpen, vcardText]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -113,7 +157,7 @@ export const VCardSection: React.FC<VCardSectionProps> = ({ user, badge, lang, o
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify(data),
+        body: JSON.stringify({ ...data, org: effectiveOrg }),
       });
       if (!res.ok) throw new Error('save_failed');
       onNotify(
@@ -144,6 +188,71 @@ export const VCardSection: React.FC<VCardSectionProps> = ({ user, badge, lang, o
     URL.revokeObjectURL(url);
   };
 
+  const handleShareWhatsApp = async () => {
+    const summaryLines = [
+      `*${badge.name}*`,
+      effectiveOrg ? `${effectiveOrg}` : '',
+      data.title.trim() ? `${data.title.trim()}` : '',
+      data.sharePhone && data.phone.trim() ? `📞 ${data.phone.trim()}` : '',
+      data.shareEmail && data.email.trim() ? `✉️ ${data.email.trim()}` : '',
+      data.shareWebsite && data.website.trim() ? `🔗 ${data.website.trim()}` : '',
+      `KohaCon27 İstanbul (${badge.regId})`,
+    ].filter(Boolean);
+    const shareText = summaryLines.join('\n');
+
+    try {
+      const qrDataUrl = await QRCode.toDataURL(vcardText, {
+        width: 512,
+        margin: 4,
+        errorCorrectionLevel: 'M',
+        color: { dark: '#000000', light: '#ffffff' },
+      });
+      const blob = await (await fetch(qrDataUrl)).blob();
+      const file = new File([blob], `${badge.regId}-vcard-qr.png`, { type: 'image/png' });
+
+      // Prefer native share sheet on mobile so user can send the actual QR image to WhatsApp
+      const navShare = navigator as Navigator & {
+        canShare?: (data: ShareData) => boolean;
+      };
+      if (navigator.share && navShare.canShare?.({ files: [file] })) {
+        await navigator.share({
+          files: [file],
+          title: `${badge.name} — KohaCon27`,
+          text: shareText,
+        });
+        return;
+      }
+
+      // Desktop / fallback: download PNG QR and open WhatsApp Web with formatted contact info
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${badge.regId}-vcard-qr.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      window.open(
+        `https://wa.me/?text=${encodeURIComponent(shareText)}`,
+        '_blank',
+        'noopener,noreferrer'
+      );
+      onNotify(
+        isTr
+          ? 'QR görseli indirildi ve WhatsApp açıldı.'
+          : 'QR image downloaded and WhatsApp opened.',
+        'success'
+      );
+    } catch {
+      // Fallback: open WhatsApp with text only if user cancelled share or error occurred
+      window.open(
+        `https://wa.me/?text=${encodeURIComponent(shareText)}`,
+        '_blank',
+        'noopener,noreferrer'
+      );
+    }
+  };
+
   return (
     <div className="bg-white rounded-3xl border border-stone-200 p-5 shadow-sm grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
       <div className="lg:col-span-5 flex flex-col items-center text-center space-y-3">
@@ -151,22 +260,48 @@ export const VCardSection: React.FC<VCardSectionProps> = ({ user, badge, lang, o
           <Contact className="w-3.5 h-3.5" />
           <span>{isTr ? 'Dijital Kartvizit (vCard QR)' : 'Digital Business Card (vCard)'}</span>
         </div>
-        <div className="p-3 rounded-2xl bg-white border border-stone-200 shadow-inner">
-          <canvas ref={canvasRef} className="w-[190px] h-[190px]" />
-        </div>
-        <p className="text-[11px] text-slate-500 max-w-xs leading-snug">
-          {isTr
-            ? 'Bu QR kodu telefon kamerasıyla okutan kişi sizi tek dokunuşla rehberine ekleyebilir.'
-            : 'Anyone who scans this QR code can save your selected contact details directly to their phone.'}
-        </p>
+
         <button
           type="button"
-          onClick={handleDownloadVcf}
-          className="px-4 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-800 text-xs font-bold flex items-center gap-1.5 transition"
+          onClick={() => setFullscreenOpen(true)}
+          className="group relative p-3 rounded-2xl bg-white border-2 border-stone-200 hover:border-koha-500 shadow-inner transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-koha-500"
+          aria-label={isTr ? 'QR kodu tam ekran aç' : 'Open QR code fullscreen'}
         >
-          <Download className="w-3.5 h-3.5 text-koha-600" />
-          {isTr ? 'Rehber Dosyası (.vcf) İndir' : 'Download Contact (.vcf)'}
+          <canvas ref={canvasRef} className="w-[195px] h-[195px]" />
+          <span className="mt-1.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-900 text-white text-[10px] font-bold group-hover:bg-koha-600 transition">
+            <Maximize2 className="w-3 h-3" />
+            {isTr ? 'Tam ekran için QR’a dokunun' : 'Tap QR for fullscreen'}
+          </span>
         </button>
+
+        <div className="space-y-0.5">
+          <p className="text-xs font-extrabold text-slate-900">{badge.name}</p>
+          {effectiveOrg && <p className="text-[11px] font-semibold text-slate-600">{effectiveOrg}</p>}
+          <p className="text-[11px] text-slate-500 max-w-xs leading-snug pt-0.5">
+            {isTr
+              ? 'Telefon kamerasıyla okutulduğunda “Yeni Kişi Oluştur” ekranı açılır.'
+              : 'Scanning with a phone camera opens “Create New Contact” directly.'}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-center gap-2 w-full">
+          <button
+            type="button"
+            onClick={() => void handleShareWhatsApp()}
+            className="flex-1 min-w-[150px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition shadow-sm"
+          >
+            <Share2 className="w-3.5 h-3.5" />
+            {isTr ? 'WhatsApp’ta Paylaş' : 'Share on WhatsApp'}
+          </button>
+          <button
+            type="button"
+            onClick={handleDownloadVcf}
+            className="px-3.5 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-800 text-xs font-bold flex items-center justify-center gap-1.5 transition"
+          >
+            <Download className="w-3.5 h-3.5 text-koha-600" />
+            .vcf
+          </button>
+        </div>
       </div>
 
       <form onSubmit={(e) => void handleSave(e)} className="lg:col-span-7 space-y-3">
@@ -176,10 +311,19 @@ export const VCardSection: React.FC<VCardSectionProps> = ({ user, badge, lang, o
           </h4>
           <p className="text-[11px] text-slate-500">
             {isTr
-              ? 'Giriş yaka kartı QR kodunuz kişisel veri içermez. Kartvizit QR kodunda yalnızca işaretlediğiniz alanlar paylaşılır.'
-              : 'Your check-in badge QR stays PII-free. Only fields you toggle ON appear in this vCard QR.'}
+              ? 'Giriş yaka kartı QR kodunuz kişisel veri içermez. Kartvizit QR kodunda kurum, ad ve işaretlediğiniz alanlar paylaşılır.'
+              : 'Your check-in badge QR stays PII-free. Your vCard QR shares your name, organization, and toggled fields.'}
           </p>
         </div>
+
+        <input
+          type="text"
+          maxLength={160}
+          value={data.org}
+          onChange={(e) => setData((p) => ({ ...p, org: e.target.value }))}
+          placeholder={isTr ? 'Kurum / Şirket' : 'Organization / Company'}
+          className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs"
+        />
 
         <input
           type="text"
@@ -274,6 +418,68 @@ export const VCardSection: React.FC<VCardSectionProps> = ({ user, badge, lang, o
             : 'Save Business Card'}
         </button>
       </form>
+
+      {/* FULLSCREEN PURE-WHITE QR MODAL */}
+      {fullscreenOpen && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setFullscreenOpen(false);
+          }}
+          className="fixed inset-0 z-[95] flex flex-col items-center justify-center p-6 text-center"
+          style={{ backgroundColor: '#ffffff', color: '#0f172a' }}
+        >
+          <button
+            type="button"
+            onClick={() => setFullscreenOpen(false)}
+            className="absolute top-5 right-5 p-3 rounded-2xl bg-stone-100 hover:bg-stone-200 text-slate-800 shadow-sm"
+            aria-label={isTr ? 'Kapat' : 'Close'}
+          >
+            <X className="w-6 h-6" />
+          </button>
+
+          <div className="space-y-4 max-w-md w-full flex flex-col items-center">
+            <img
+              src="/kohacon27-header-logo.png"
+              alt="KohaCon27 İstanbul"
+              className="h-10 w-auto object-contain"
+            />
+            <div>
+              <h3 className="text-xl font-extrabold text-slate-900">{badge.name}</h3>
+              {effectiveOrg && <p className="text-sm font-semibold text-slate-600">{effectiveOrg}</p>}
+              {data.title.trim() && <p className="text-xs text-slate-500">{data.title.trim()}</p>}
+            </div>
+
+            <div className="p-3 rounded-3xl bg-white border-2 border-slate-200 shadow-md">
+              <canvas
+                ref={fullCanvasRef}
+                className="w-[min(80vw,52dvh)] h-[min(80vw,52dvh)] max-w-[360px] max-h-[360px]"
+              />
+            </div>
+
+            <p className="text-xs font-bold text-slate-700">
+              {isTr
+                ? 'Kamerayla okutunca “Yeni Kişi Oluştur” seçeneği açılır.'
+                : 'Scan with camera to open “Create New Contact”.'}
+            </p>
+
+            <p className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold">
+              <Sun className="w-3.5 h-3.5 shrink-0" />
+              {isTr
+                ? 'Ekran açık tutuldu — daha hızlı okutma için parlaklığı en yükseğe alın.'
+                : 'Screen kept awake — turn brightness up for fastest scanning.'}
+            </p>
+
+            <button
+              type="button"
+              onClick={() => void handleShareWhatsApp()}
+              className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm"
+            >
+              <Share2 className="w-4 h-4" />
+              {isTr ? 'WhatsApp’ta Paylaş' : 'Share on WhatsApp'}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

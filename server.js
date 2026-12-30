@@ -1586,6 +1586,7 @@ app.post('/api/badge/vcard', async (req, res) => {
     return /^https?:\/\//i.test(s) ? s : `https://${s}`;
   };
   const payload = {
+    org: clean(req.body?.org, 160),
     title: clean(req.body?.title, 120),
     phone: clean(req.body?.phone, 40),
     email: clean(req.body?.email, 160),
