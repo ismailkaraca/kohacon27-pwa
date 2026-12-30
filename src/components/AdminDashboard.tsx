@@ -282,8 +282,53 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
+  const [attendeeActivity, setAttendeeActivity] = useState<
+    Record<string, { createdAt: string | null; lastSignInAt: string | null; provider: string }>
+  >({});
+
+  const fetchAttendeeActivity = async (force = false) => {
+    try {
+      const token = await getToken();
+      const res = await fetch(`/api/admin/attendee-activity${force ? '?force=1' : ''}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          activity?: Record<
+            string,
+            { createdAt: string | null; lastSignInAt: string | null; provider: string }
+          >;
+        };
+        if (data.activity) setAttendeeActivity(data.activity);
+      }
+    } catch {
+      // ignore transient errors
+    }
+  };
+
+  const formatAuthTime = (iso: string | null | undefined) => {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleString(isTr ? 'tr-TR' : 'en-GB', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  };
+
+  const formatProviderLabel = (provider: string | undefined) => {
+    if (provider === 'google.com') return 'Google';
+    if (provider === 'password') return isTr ? 'E-posta' : 'Email';
+    if (provider === 'anonymous') return isTr ? 'Misafir' : 'Guest';
+    return provider || '—';
+  };
+
   useEffect(() => {
     void fetchOverview();
+    void fetchAttendeeActivity();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -1267,16 +1312,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   onClick={() =>
                     downloadCsv(
                       'kohacon27-katilimcilar.csv',
-                      ['Reg ID', 'Name', 'Organization', 'Category', 'Country', 'Checked In', 'Kit'],
-                      allBadges.map((b) => [
-                        b.regId,
-                        b.name,
-                        b.org,
-                        b.badgeCategory,
-                        b.country,
-                        checkedInRegIds.has(b.regId) ? 'YES' : 'NO',
-                        kitRegIds.has(b.regId) ? 'YES' : 'NO',
-                      ])
+                      [
+                        'Reg ID',
+                        'Name',
+                        'Organization',
+                        'Category',
+                        'Country',
+                        'Checked In',
+                        'Kit',
+                        isTr ? 'İlk Giriş' : 'First Sign-In',
+                        isTr ? 'Son Giriş' : 'Last Sign-In',
+                        isTr ? 'Yöntem' : 'Method',
+                      ],
+                      allBadges.map((b) => {
+                        const act = attendeeActivity[b.uid];
+                        return [
+                          b.regId,
+                          b.name,
+                          b.org,
+                          b.badgeCategory,
+                          b.country,
+                          checkedInRegIds.has(b.regId) ? 'YES' : 'NO',
+                          kitRegIds.has(b.regId) ? 'YES' : 'NO',
+                          formatAuthTime(act?.createdAt),
+                          formatAuthTime(act?.lastSignInAt),
+                          formatProviderLabel(act?.provider),
+                        ];
+                      })
                     )
                   }
                   className="w-full px-4 py-3 rounded-xl border border-stone-200 hover:border-koha-500 bg-rami-bg text-xs font-bold text-slate-800 flex items-center justify-between transition"
@@ -1879,6 +1941,45 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <UserPlus className="w-3.5 h-3.5" />
               {isTr ? 'Misafir Kartı Aç' : 'New Guest Badge'}
             </button>
+            <button
+              type="button"
+              onClick={() =>
+                downloadCsv(
+                  'kohacon27-katilimcilar.csv',
+                  [
+                    'Reg ID',
+                    'Name',
+                    'Organization',
+                    'Category',
+                    'Country',
+                    'Checked In',
+                    'Kit',
+                    isTr ? 'İlk Giriş' : 'First Sign-In',
+                    isTr ? 'Son Giriş' : 'Last Sign-In',
+                    isTr ? 'Yöntem' : 'Method',
+                  ],
+                  visibleAttendees.map((b) => {
+                    const act = attendeeActivity[b.uid];
+                    return [
+                      b.regId,
+                      b.name,
+                      b.org,
+                      b.badgeCategory,
+                      b.country,
+                      checkedInRegIds.has(b.regId) ? 'YES' : 'NO',
+                      kitRegIds.has(b.regId) ? 'YES' : 'NO',
+                      formatAuthTime(act?.createdAt),
+                      formatAuthTime(act?.lastSignInAt),
+                      formatProviderLabel(act?.provider),
+                    ];
+                  })
+                )
+              }
+              className="px-3.5 py-2 rounded-xl bg-white hover:bg-stone-50 border border-stone-200 text-slate-800 text-xs font-bold flex items-center gap-1.5"
+            >
+              <Download className="w-3.5 h-3.5 text-koha-600" />
+              {isTr ? 'Dışa Aktar (CSV)' : 'Export CSV'}
+            </button>
           </div>
 
           {showScanner && (
@@ -2025,6 +2126,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <p className="text-xs text-slate-500">
                         {b.org} • {b.country}
                       </p>
+                      {attendeeActivity[b.uid] && (
+                        <p className="text-[10px] text-slate-400 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <span>
+                            {isTr ? 'İlk giriş' : 'First sign-in'}:{' '}
+                            <strong className="font-semibold text-slate-600">
+                              {formatAuthTime(attendeeActivity[b.uid].createdAt)}
+                            </strong>
+                          </span>
+                          <span>
+                            {isTr ? 'Son giriş' : 'Last sign-in'}:{' '}
+                            <strong className="font-semibold text-slate-600">
+                              {formatAuthTime(attendeeActivity[b.uid].lastSignInAt)}
+                            </strong>
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded bg-stone-100 text-slate-600 font-semibold">
+                            {formatProviderLabel(attendeeActivity[b.uid].provider)}
+                          </span>
+                        </p>
+                      )}
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                       <button

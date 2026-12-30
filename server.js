@@ -1160,6 +1160,53 @@ app.get('/api/admin/overview', async (req, res) => {
   }
 });
 
+let attendeeActivityCache = null;
+let attendeeActivityCachedAt = 0;
+
+app.get('/api/admin/attendee-activity', async (req, res) => {
+  const admin = await verifyAdminRequest(req, res);
+  if (!admin) return;
+
+  const now = Date.now();
+  if (
+    req.query.force !== '1' &&
+    attendeeActivityCache &&
+    now - attendeeActivityCachedAt < 30_000
+  ) {
+    return res.json(attendeeActivityCache);
+  }
+
+  try {
+    const activity = {};
+    let nextPageToken;
+    do {
+      const result = await adminAuth.listUsers(1000, nextPageToken);
+      for (const u of result.users) {
+        const provider =
+          u.providerData && u.providerData.length > 0
+            ? u.providerData[0].providerId
+            : u.email
+            ? 'password'
+            : 'anonymous';
+        activity[u.uid] = {
+          createdAt: u.metadata?.creationTime || null,
+          lastSignInAt: u.metadata?.lastSignInTime || null,
+          provider,
+        };
+      }
+      nextPageToken = result.pageToken;
+    } while (nextPageToken);
+
+    attendeeActivityCache = { activity };
+    attendeeActivityCachedAt = now;
+    res.set('Cache-Control', 'no-store');
+    return res.json(attendeeActivityCache);
+  } catch (err) {
+    console.error('Admin attendee activity error:', err);
+    return res.status(503).json({ error: 'Unable to load attendee activity right now.' });
+  }
+});
+
 app.post('/api/admin/invalidate-cache', async (req, res) => {
   const admin = await verifyAdminRequest(req, res);
   if (!admin) return;

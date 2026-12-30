@@ -40,7 +40,6 @@ import {
   LogOut,
   Mail,
   Map as MapIcon,
-  Monitor,
   Moon,
   Navigation,
   PhoneCall,
@@ -270,6 +269,12 @@ export default function App() {
   const [isStandalone, setIsStandalone] = useState<boolean>(() => detectStandalone());
   const [notifPerm, setNotifPerm] = useState<NotifPerm>(() => readNotifPerm());
   const [themePref, setThemePref] = useState<ThemePref>(() => readThemePref());
+  const [isDark, setIsDark] = useState<boolean>(() => {
+    const p = readThemePref();
+    if (p === 'dark') return true;
+    if (p === 'light') return false;
+    return typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+  });
   const openAnnRef = useRef<() => void>(() => {});
   const [isOffline, setIsOffline] = useState<boolean>(!navigator.onLine);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -490,6 +495,7 @@ export default function App() {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
     const apply = () => {
       const dark = themePref === 'dark' || (themePref === 'auto' && mq.matches);
+      setIsDark(dark);
       document.documentElement.classList.toggle('dark', dark);
       document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
       document
@@ -2122,8 +2128,7 @@ export default function App() {
 
   const alertsOff = notifPerm !== 'granted' || (Boolean(authUser) && !notifEnabled);
 
-  const cycleTheme = () =>
-    setThemePref((p) => (p === 'auto' ? 'dark' : p === 'dark' ? 'light' : 'auto'));
+  const cycleTheme = () => setThemePref(isDark ? 'light' : 'dark');
 
   const handleTriggerInstall = async () => {
     if (!installPrompt) return;
@@ -2329,23 +2334,22 @@ export default function App() {
             <button
               type="button"
               onClick={cycleTheme}
-              className="p-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-700 border border-stone-200 transition"
-              aria-label={`Theme: ${themePref}`}
-              title={
-                themePref === 'auto'
-                  ? isTr ? 'Tema: Cihaz varsayılanı' : 'Theme: Device default'
-                  : themePref === 'dark'
-                  ? isTr ? 'Tema: Karanlık' : 'Theme: Dark'
-                  : isTr ? 'Tema: Aydınlık' : 'Theme: Light'
-              }
+              className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition flex items-center gap-1.5 shadow-sm ${
+                isDark
+                  ? 'bg-slate-800 hover:bg-slate-700 text-amber-300 border-slate-600'
+                  : 'bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-300'
+              }`}
+              aria-label={isDark ? (isTr ? 'Aydınlık Moda Geç' : 'Switch to Light Mode') : isTr ? 'Karanlık Moda Geç' : 'Switch to Dark Mode'}
+              title={isDark ? (isTr ? 'Aydınlık Moda Geç' : 'Switch to Light Mode') : isTr ? 'Karanlık Moda Geç' : 'Switch to Dark Mode'}
             >
-              {themePref === 'auto' ? (
-                <Monitor className="w-4 h-4" />
-              ) : themePref === 'dark' ? (
-                <Moon className="w-4 h-4" />
+              {isDark ? (
+                <Moon className="w-4 h-4 shrink-0 fill-current" />
               ) : (
-                <Sun className="w-4 h-4" />
+                <Sun className="w-4 h-4 shrink-0" />
               )}
+              <span className="hidden sm:inline whitespace-nowrap">
+                {isDark ? (isTr ? 'Gece' : 'Dark') : isTr ? 'Gündüz' : 'Light'}
+              </span>
             </button>
 
             <button
