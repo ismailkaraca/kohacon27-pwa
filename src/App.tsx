@@ -104,6 +104,7 @@ import { VCardSection } from './components/VCardSection';
 import { CertificateModal } from './components/CertificateModal';
 import { KvkkModal } from './components/KvkkModal';
 import { KioskView } from './components/KioskView';
+import MeniscusTabBar, { type MeniscusItem } from './components/ui/meniscus-liquid-tab-bar';
 import { PhotoWallSection, SponsorsSection } from './components/CommunityExtras';
 import { downloadSessionsIcs, getGoogleCalendarUrl } from './utils/calendar';
 import {
@@ -2324,6 +2325,66 @@ export default function App() {
     { key: 'qa', label: t(lang, 'navQa'), icon: <MessageSquarePlus className="w-5 h-5" /> },
   ];
 
+  const meniscusItems: MeniscusItem[] = [
+    {
+      label: t(lang, 'navSchedule'),
+      accent: '#E00000',
+      icon: (
+        <>
+          <rect x="3" y="4" width="18" height="17" rx="2" />
+          <path d="M16 2v4M8 2v4M3 10h18M8 14h2M14 14h2" />
+        </>
+      ),
+    },
+    {
+      label: t(lang, 'navSpeakers'),
+      accent: '#e11d48',
+      icon: (
+        <>
+          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+          <circle cx="9" cy="7" r="4" />
+          <path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
+        </>
+      ),
+    },
+    {
+      label: t(lang, 'navQr'),
+      accent: '#c81e1e',
+      icon: (
+        <>
+          <rect x="3" y="3" width="6" height="6" rx="1" />
+          <rect x="15" y="3" width="6" height="6" rx="1" />
+          <rect x="3" y="15" width="6" height="6" rx="1" />
+          <path d="M15 15h3v3M21 15v6h-6M15 21v-1" />
+        </>
+      ),
+    },
+    {
+      label: t(lang, 'navMap'),
+      accent: '#f97316',
+      icon: (
+        <>
+          <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21" />
+          <path d="M9 3v15M15 6v15" />
+        </>
+      ),
+    },
+    {
+      label: t(lang, 'navQa'),
+      accent: '#db2777',
+      icon: (
+        <>
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+          <path d="M12 7v6M9 10h6" />
+        </>
+      ),
+    },
+  ];
+  const activeNavIndex = Math.max(
+    0,
+    navItems.findIndex((i) => i.key === activeTab)
+  );
+
   return (
     <div className="relative min-h-screen w-full bg-rami-bg flex flex-col">
       {/* Sticky Header */}
@@ -4276,7 +4337,7 @@ export default function App() {
 
       {/* Compact Privacy / KVKK Footer */}
       {!inAdminView && (
-        <footer className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-2 pb-24 md:pb-8 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+        <footer className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-2 pb-28 md:pb-8 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
           <span>© 2027 KohaCon27 İstanbul</span>
           <span>•</span>
           <button
@@ -4290,29 +4351,26 @@ export default function App() {
         </footer>
       )}
 
-      {/* Bottom Navigation Bar (mobile only; desktop uses sticky top nav) */}
+      {/* Meniscus Liquid Bottom Navigation Bar (mobile only; desktop uses sticky top nav) */}
       {!inAdminView && (
-        <nav className="fixed bottom-0 inset-x-0 w-full z-30 md:hidden bg-white/95 backdrop-blur-md border-t border-rami-stone px-2 py-1.5 shadow-[0_-4px_20px_rgba(30,41,59,0.06)]">
-          <div className="grid grid-cols-5 gap-1">
-            {navItems.map((item) => {
-              const active = activeTab === item.key;
-              return (
-                <button
-                  type="button"
-                  key={item.key}
-                  onClick={() => {
-                    setActiveTab(item.key);
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  className={`flex flex-col items-center justify-center py-2 px-1 rounded-xl transition ${
-                    active ? 'text-koha-700 bg-koha-50 font-semibold' : 'text-slate-500 font-medium'
-                  }`}
-                >
-                  {item.icon}
-                  <span className="text-[10px] mt-1 truncate">{item.label}</span>
-                </button>
-              );
-            })}
+        <nav className="fixed bottom-0 inset-x-0 z-30 md:hidden pointer-events-none px-3 pb-[max(0.65rem,env(safe-area-inset-bottom))] flex justify-center">
+          <div className="pointer-events-auto w-full max-w-[460px]">
+            <MeniscusTabBar
+              items={meniscusItems}
+              value={activeNavIndex}
+              onChange={(idx) => {
+                const target = navItems[idx];
+                if (target) {
+                  setActiveTab(target.key);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+              }}
+              theme={isDark ? 'dark' : 'light'}
+              height={66}
+              stiffness={160}
+              liquid={1}
+              ariaLabel={isTr ? 'Ana Menü' : 'Primary Navigation'}
+            />
           </div>
         </nav>
       )}
