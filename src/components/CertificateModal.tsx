@@ -1,6 +1,17 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import { Award, ExternalLink, Printer, ShieldCheck, X } from 'lucide-react';
+import {
+  Award,
+  Check,
+  Copy,
+  ExternalLink,
+  Instagram,
+  Linkedin,
+  Printer,
+  Share2,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
 import type { AttendeeBadge, Lang } from '../types';
 
 interface CertificateModalProps {
@@ -8,6 +19,237 @@ interface CertificateModalProps {
   lang: Lang;
   hasCheckIn: boolean;
   onClose: () => void;
+}
+
+function loadImage(src: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+function wrapCanvasText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  maxWidth: number,
+  lineHeight: number
+): number {
+  const words = text.split(/\s+/).filter(Boolean);
+  let line = '';
+  let currY = y;
+  for (let i = 0; i < words.length; i++) {
+    const testLine = line ? `${line} ${words[i]}` : words[i];
+    if (ctx.measureText(testLine).width > maxWidth && line) {
+      ctx.fillText(line, x, currY);
+      line = words[i];
+      currY += lineHeight;
+    } else {
+      line = testLine;
+    }
+  }
+  if (line) {
+    ctx.fillText(line, x, currY);
+    currY += lineHeight;
+  }
+  return currY;
+}
+
+async function renderSocialCardBlob(
+  format: 'post' | 'story',
+  badge: AttendeeBadge,
+  verifyUrl: string
+): Promise<Blob> {
+  const W = 1080;
+  const H = format === 'story' ? 1920 : 1080;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('canvas_unavailable');
+
+  // Rich crisp white background with subtle crimson radial accent
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, W, H);
+
+  const grad = ctx.createRadialGradient(W / 2, H * 0.12, 40, W / 2, H * 0.12, W * 0.72);
+  grad.addColorStop(0, 'rgba(224, 0, 0, 0.10)');
+  grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Double crimson border frame
+  const pad = format === 'story' ? 56 : 44;
+  ctx.strokeStyle = '#E00000';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(pad, pad, W - pad * 2, H - pad * 2);
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(pad + 18, pad + 18, W - (pad + 18) * 2, H - (pad + 18) * 2);
+
+  // Load KohaCon27 logo & QR code
+  const [logoImg, qrDataUrl] = await Promise.all([
+    loadImage('/kohacon27-header-logo.png'),
+    QRCode.toDataURL(verifyUrl, {
+      width: 300,
+      margin: 1,
+      errorCorrectionLevel: 'M',
+      color: { dark: '#0f172a', light: '#ffffff' },
+    }),
+  ]);
+  const qrImg = await loadImage(qrDataUrl);
+
+  const centerX = W / 2;
+  let y = format === 'story' ? 220 : 120;
+
+  if (logoImg) {
+    const targetH = format === 'story' ? 140 : 112;
+    const ratio = logoImg.width / Math.max(1, logoImg.height);
+    const targetW = targetH * ratio;
+    ctx.drawImage(logoImg, centerX - targetW / 2, y, targetW, targetH);
+    y += targetH + (format === 'story' ? 76 : 42);
+  } else {
+    ctx.fillStyle = '#E00000';
+    ctx.font = '800 54px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('KohaCon27 İstanbul', centerX, y + 60);
+    y += 120;
+  }
+
+  ctx.textAlign = 'center';
+
+  // Badge label pill
+  ctx.fillStyle = '#E00000';
+  ctx.font = `800 ${format === 'story' ? 28 : 22}px Inter, sans-serif`;
+  ctx.fillText('KATILIM SERTİFİKASI • CERTIFICATE OF PARTICIPATION', centerX, y);
+  y += format === 'story' ? 56 : 36;
+
+  ctx.fillStyle = '#475569';
+  ctx.font = `600 ${format === 'story' ? 30 : 23}px Inter, sans-serif`;
+  ctx.fillText('23–27 Ağustos / August 2027 • Rami Kütüphanesi, İstanbul', centerX, y);
+  y += format === 'story' ? 110 : 66;
+
+  // Divider line
+  ctx.strokeStyle = '#e7e5e4';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(W * 0.16, y);
+  ctx.lineTo(W * 0.84, y);
+  ctx.stroke();
+  y += format === 'story' ? 110 : 72;
+
+  ctx.fillStyle = '#64748b';
+  ctx.font = `600 ${format === 'story' ? 28 : 21}px Inter, sans-serif`;
+  ctx.fillText('BU BELGE İLE / THIS CERTIFIES THAT', centerX, y);
+  y += format === 'story' ? 96 : 68;
+
+  // Attendee name
+  ctx.fillStyle = '#0f172a';
+  ctx.font = `800 ${format === 'story' ? 76 : 60}px Inter, sans-serif`;
+  y = wrapCanvasText(ctx, badge.name, centerX, y, W - 200, format === 'story' ? 86 : 68);
+  y += format === 'story' ? 16 : 8;
+
+  // Org + Country
+  const meta = [badge.org, badge.country].filter(Boolean).join(' • ');
+  if (meta) {
+    ctx.fillStyle = '#334155';
+    ctx.font = `600 ${format === 'story' ? 34 : 26}px Inter, sans-serif`;
+    y = wrapCanvasText(ctx, meta, centerX, y, W - 220, format === 'story' ? 44 : 34);
+  }
+  y += format === 'story' ? 36 : 22;
+
+  // Role pill
+  const roleLabel = badge.badgeCategory.toUpperCase();
+  ctx.font = `800 ${format === 'story' ? 26 : 20}px Inter, sans-serif`;
+  const pillW = Math.max(220, ctx.measureText(roleLabel).width + 64);
+  const pillH = format === 'story' ? 58 : 46;
+  ctx.fillStyle = '#fef2f2';
+  ctx.beginPath();
+  ctx.roundRect(centerX - pillW / 2, y, pillW, pillH, 999);
+  ctx.fill();
+  ctx.strokeStyle = '#fecaca';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = '#b91c1c';
+  ctx.fillText(roleLabel, centerX, y + (format === 'story' ? 38 : 30));
+  y += pillH + (format === 'story' ? 68 : 36);
+
+  // Bilingual message
+  ctx.fillStyle = '#475569';
+  ctx.font = `500 ${format === 'story' ? 30 : 22}px Inter, sans-serif`;
+  y = wrapCanvasText(
+    ctx,
+    'Rami Kütüphanesi’nde düzenlenen KohaCon27 İstanbul Konferansı ve Hackfest etkinliklerine katılımım onaylandı.',
+    centerX,
+    y,
+    W - 220,
+    format === 'story' ? 44 : 32
+  );
+  y += 14;
+  ctx.fillStyle = '#64748b';
+  ctx.font = `italic ${format === 'story' ? 26 : 19}px Inter, sans-serif`;
+  y = wrapCanvasText(
+    ctx,
+    'Proud to participate in KohaCon27 İstanbul Conference & Hackfest at Rami Library.',
+    centerX,
+    y,
+    W - 220,
+    format === 'story' ? 38 : 28
+  );
+
+  // QR code block at bottom
+  const qrSize = format === 'story' ? 250 : 168;
+  const qrY = format === 'story' ? H - 510 : H - 295;
+  if (qrImg) {
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(centerX - qrSize / 2 - 14, qrY - 14, qrSize + 28, qrSize + 28);
+    ctx.drawImage(qrImg, centerX - qrSize / 2, qrY, qrSize, qrSize);
+  }
+
+  ctx.fillStyle = '#E00000';
+  ctx.font = `700 ${format === 'story' ? 28 : 22}px monospace`;
+  ctx.fillText(badge.regId, centerX, qrY + qrSize + (format === 'story' ? 56 : 42));
+
+  ctx.fillStyle = '#475569';
+  ctx.font = `600 ${format === 'story' ? 24 : 18}px Inter, sans-serif`;
+  ctx.fillText('Doğrulama / Verify: kohacon27.cloud.run/verify', centerX, qrY + qrSize + (format === 'story' ? 96 : 70));
+
+  return await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error('blob_failed'));
+    }, 'image/png');
+  });
+}
+
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // fallback below
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch {
+    return false;
+  }
 }
 
 export const CertificateModal: React.FC<CertificateModalProps> = ({
@@ -19,6 +261,22 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
   const isTr = lang === 'tr';
   const qrCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const verifyUrl = `https://kohacon27.cloud.run/verify?code=${encodeURIComponent(badge.regId)}`;
+  const siteUrl = 'https://kohacon27.cloud.run';
+
+  const defaultCaption = useMemo(() => {
+    if (isTr) {
+      return `🎉 23–27 Ağustos 2027 tarihlerinde Rami Kütüphanesi'nde düzenlenen KohaCon27 İstanbul Konferansı ve Hackfest etkinliklerine "${badge.badgeCategory}" olarak katıldım!\n\n✅ Sertifikamı doğrula: ${verifyUrl}\n🌐 Etkinlik: ${siteUrl}\n\n#KohaCon27 #KohaCon27Istanbul #KohaILS #RamiKütüphanesi #AçıkKaynak #Kütüphane`;
+    }
+    return `🎉 Proud to participate as "${badge.badgeCategory}" at KohaCon27 İstanbul Conference & Hackfest hosted at Rami Library (23–27 August 2027)!\n\n✅ Verify my certificate: ${verifyUrl}\n🌐 Event: ${siteUrl}\n\n#KohaCon27 #KohaCon27Istanbul #KohaILS #RamiLibrary #OpenSource #Libraries`;
+  }, [isTr, badge.badgeCategory, verifyUrl]);
+
+  const [caption, setCaption] = useState(defaultCaption);
+  const [copiedNotice, setCopiedNotice] = useState<string>('');
+  const [busyFormat, setBusyFormat] = useState<'post' | 'story' | null>(null);
+
+  useEffect(() => {
+    setCaption(defaultCaption);
+  }, [defaultCaption]);
 
   useEffect(() => {
     if (!qrCanvasRef.current) return;
@@ -29,6 +287,110 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
       color: { dark: '#0f172a', light: '#ffffff' },
     }).catch(() => {});
   }, [verifyUrl]);
+
+  const flashNotice = (msg: string) => {
+    setCopiedNotice(msg);
+    window.setTimeout(() => setCopiedNotice(''), 4200);
+  };
+
+  // Official LinkedIn "Add to Profile — Licenses & Certifications" deep link
+  const linkedInProfileUrl = useMemo(() => {
+    const params = new URLSearchParams({
+      startTask: 'CERTIFICATION_NAME',
+      name: `KohaCon27 İstanbul — Certificate of Participation (${badge.badgeCategory})`,
+      organizationName: 'KohaCon27 İstanbul',
+      issueYear: '2027',
+      issueMonth: '8',
+      certUrl: verifyUrl,
+      certId: badge.regId,
+    });
+    return `https://www.linkedin.com/profile/add?${params.toString()}`;
+  }, [badge.badgeCategory, badge.regId, verifyUrl]);
+
+  const handleCopyOnly = async () => {
+    await copyText(caption);
+    flashNotice(isTr ? 'Paylaşım metni kopyalandı!' : 'Share caption copied!');
+  };
+
+  const handleLinkedInProfile = async () => {
+    await copyText(caption);
+    flashNotice(
+      isTr
+        ? 'Metin kopyalandı ve LinkedIn profil sertifika sayfası açıldı.'
+        : 'Caption copied and LinkedIn Add-to-Profile opened.'
+    );
+    window.open(linkedInProfileUrl, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleLinkedInPost = async () => {
+    await copyText(caption);
+    flashNotice(
+      isTr
+        ? 'Paylaşım metni kopyalandı! LinkedIn gönderisine yapıştırabilirsiniz.'
+        : 'Caption copied! Paste it into your LinkedIn post.'
+    );
+    window.open(
+      `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(verifyUrl)}`,
+      '_blank',
+      'noopener,noreferrer'
+    );
+  };
+
+  const handleInstagramShare = async (format: 'post' | 'story') => {
+    setBusyFormat(format);
+    try {
+      await copyText(caption);
+      const blob = await renderSocialCardBlob(format, badge, verifyUrl);
+      const filename =
+        format === 'story'
+          ? `kohacon27-instagram-hikaye-${badge.regId}.png`
+          : `kohacon27-instagram-gonderi-${badge.regId}.png`;
+      const file = new File([blob], filename, { type: 'image/png' });
+
+      const navShare = navigator as Navigator & {
+        canShare?: (data: ShareData) => boolean;
+      };
+      if (navigator.share && navShare.canShare?.({ files: [file] })) {
+        try {
+          await navigator.share({
+            files: [file],
+            title: 'KohaCon27 İstanbul',
+            text: caption,
+          });
+          flashNotice(
+            isTr
+              ? 'Paylaşım metni kopyalandı ve paylaşım menüsü açıldı!'
+              : 'Caption copied and share sheet opened!'
+          );
+          return;
+        } catch {
+          // user cancelled or fallback to download below
+        }
+      }
+
+      // Desktop / fallback: download PNG automatically
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+
+      flashNotice(
+        isTr
+          ? `${format === 'story' ? 'Instagram Hikâye (1080×1920)' : 'Instagram Gönderi (1080×1080)'} indirildi ve paylaşım metni panoya kopyalandı!`
+          : `${format === 'story' ? 'Instagram Story (1080×1920)' : 'Instagram Post (1080×1080)'} downloaded and caption copied!`
+      );
+    } catch {
+      flashNotice(
+        isTr ? 'Görsel oluşturulamadı, lütfen tekrar deneyin.' : 'Could not generate image, please try again.'
+      );
+    } finally {
+      setBusyFormat(null);
+    }
+  };
 
   return (
     <div
@@ -50,12 +412,12 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
               </h3>
               <p className="text-[10px] text-slate-500">
                 {isTr
-                  ? 'Yazdır penceresinde “Yatay (Landscape)” ve “Arka plan grafikleri” seçeneği otomatik uygulanır.'
-                  : 'Landscape A4 layout and exact colors are configured automatically for PDF export.'}
+                  ? 'PDF çıktı, LinkedIn profil ekleme ve Instagram gönderi/hikâye paylaşımı'
+                  : 'PDF export, LinkedIn profile credential & Instagram post/story sharing'}
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <a
               href={`/verify?code=${encodeURIComponent(badge.regId)}`}
               target="_blank"
@@ -63,7 +425,7 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
               className="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-bold inline-flex items-center gap-1.5 transition"
             >
               <ExternalLink className="w-3.5 h-3.5" />
-              {isTr ? 'Doğrulama Sayfası' : 'Verify Online'}
+              {isTr ? 'Doğrula' : 'Verify'}
             </a>
             <button
               type="button"
@@ -71,7 +433,7 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
               className="px-3.5 py-2 rounded-xl bg-koha-600 hover:bg-koha-700 text-white text-xs font-bold inline-flex items-center gap-1.5 transition"
             >
               <Printer className="w-3.5 h-3.5" />
-              {isTr ? 'Yatay A4 PDF Kaydet' : 'Save Landscape A4 PDF'}
+              {isTr ? 'Yatay A4 PDF' : 'Landscape A4 PDF'}
             </button>
             <button
               type="button"
@@ -84,10 +446,10 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
           </div>
         </div>
 
-        {/* Preview wrapper */}
-        <div className="p-4 sm:p-6 overflow-auto bg-stone-100 flex-1 flex flex-col items-center">
+        {/* Preview + Social Sharing wrapper */}
+        <div className="p-4 sm:p-6 overflow-auto bg-stone-100 flex-1 flex flex-col items-center gap-4">
           {!hasCheckIn && (
-            <p className="mb-3 w-full max-w-[960px] px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold print:hidden">
+            <p className="w-full max-w-[960px] px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold print:hidden">
               {isTr
                 ? 'Önizleme modu: Konferans girişinde QR yaka kartınız okutulduğunda doğrulama sayfasında “Giriş Onaylandı” olarak görünecektir.'
                 : 'Preview mode: After your QR badge is scanned at check-in, the verification page will display “Verified”.'}
@@ -97,7 +459,7 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
           {/* Landscape A4 Sheet (297:210 ratio) */}
           <div
             id="kc27-certificate-print"
-            className="w-full max-w-[960px] aspect-[297/210] bg-white text-slate-900 shadow-lg rounded-lg overflow-hidden relative flex flex-col justify-between"
+            className="w-full max-w-[960px] aspect-[297/210] bg-white text-slate-900 shadow-lg rounded-lg overflow-hidden relative flex flex-col justify-between shrink-0"
             style={{
               backgroundColor: '#ffffff',
               color: '#0f172a',
@@ -187,7 +549,6 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
 
               {/* Bottom Verification QR, Seal & Signature */}
               <div className="flex items-end justify-between gap-4 pt-2">
-                {/* Left: Real QR Verification */}
                 <div className="flex items-center gap-3 text-left">
                   <div className="p-1.5 bg-white border border-stone-300 rounded-md shrink-0">
                     <canvas ref={qrCanvasRef} className="w-[74px] h-[74px]" />
@@ -200,16 +561,13 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
                     <p className="font-mono font-bold text-xs" style={{ color: '#E00000' }}>
                       {badge.regId}
                     </p>
-                    <p className="text-[9px] text-slate-500">
-                      kohacon27.cloud.run/verify
-                    </p>
+                    <p className="text-[9px] text-slate-500">kohacon27.cloud.run/verify</p>
                     <p className="text-[9px] text-slate-400">
                       QR kodu okutarak doğrulayın / Scan QR to verify
                     </p>
                   </div>
                 </div>
 
-                {/* Center: Seal */}
                 <div
                   className="hidden sm:flex flex-col items-center justify-center w-20 h-20 rounded-full border-2 text-center shrink-0"
                   style={{
@@ -226,21 +584,112 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
                   </span>
                 </div>
 
-                {/* Right: Signature Block */}
                 <div className="text-right space-y-1 min-w-[180px]">
                   <div className="w-44 ml-auto border-b border-slate-400 pb-1">
                     <p className="text-xs font-extrabold italic text-slate-800">
                       KohaCon27 İstanbul
                     </p>
                   </div>
-                  <p className="text-[11px] font-bold text-slate-900">
-                    Düzenleme Kurulu
-                  </p>
-                  <p className="text-[10px] text-slate-500">
-                    Organizing Committee
-                  </p>
+                  <p className="text-[11px] font-bold text-slate-900">Düzenleme Kurulu</p>
+                  <p className="text-[10px] text-slate-500">Organizing Committee</p>
                 </div>
               </div>
+            </div>
+          </div>
+
+          {/* LinkedIn & Instagram Sharing Panel (hidden in PDF print) */}
+          <div className="w-full max-w-[960px] bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3 print:hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Share2 className="w-4 h-4 text-koha-600" />
+                <h4 className="text-xs sm:text-sm font-extrabold text-slate-900">
+                  {isTr
+                    ? 'LinkedIn Profiline Ekle & Sosyal Medyada Paylaş'
+                    : 'Add to LinkedIn Profile & Share on Social Media'}
+                </h4>
+              </div>
+              {copiedNotice && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold">
+                  <Check className="w-3.5 h-3.5" />
+                  {copiedNotice}
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+              <button
+                type="button"
+                onClick={() => void handleLinkedInProfile()}
+                className="px-3.5 py-2.5 rounded-xl bg-[#0A66C2] hover:bg-[#004182] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition shadow-sm"
+              >
+                <Linkedin className="w-4 h-4 shrink-0" />
+                {isTr ? 'LinkedIn Profiline Ekle' : 'Add to LinkedIn'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleLinkedInPost()}
+                className="px-3.5 py-2.5 rounded-xl bg-[#0A66C2]/10 hover:bg-[#0A66C2]/20 text-[#0A66C2] border border-[#0A66C2]/30 text-xs font-bold flex items-center justify-center gap-1.5 transition"
+              >
+                <Share2 className="w-4 h-4 shrink-0" />
+                {isTr ? 'LinkedIn’de Paylaş' : 'Share on LinkedIn'}
+              </button>
+
+              <button
+                type="button"
+                disabled={busyFormat !== null}
+                onClick={() => void handleInstagramShare('post')}
+                className="px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-fuchsia-600 via-pink-600 to-amber-500 hover:opacity-95 disabled:opacity-60 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition shadow-sm"
+              >
+                <Instagram className="w-4 h-4 shrink-0" />
+                {busyFormat === 'post'
+                  ? isTr
+                    ? 'Hazırlanıyor...'
+                    : 'Generating...'
+                  : isTr
+                  ? 'Instagram Gönderi (1:1)'
+                  : 'Instagram Post (1:1)'}
+              </button>
+
+              <button
+                type="button"
+                disabled={busyFormat !== null}
+                onClick={() => void handleInstagramShare('story')}
+                className="px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 via-rose-600 to-orange-500 hover:opacity-95 disabled:opacity-60 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition shadow-sm"
+              >
+                <Instagram className="w-4 h-4 shrink-0" />
+                {busyFormat === 'story'
+                  ? isTr
+                    ? 'Hazırlanıyor...'
+                    : 'Generating...'
+                  : isTr
+                  ? 'Instagram Hikâye (9:16)'
+                  : 'Instagram Story (9:16)'}
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-[11px] font-bold text-slate-600">
+                  {isTr
+                    ? 'Paylaşım Metni (Herhangi bir paylaşım butonuna basınca otomatik kopyalanır)'
+                    : 'Share Caption (auto-copied whenever you tap any share button)'}
+                </label>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyOnly()}
+                  className="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1 transition"
+                >
+                  <Copy className="w-3 h-3" />
+                  {isTr ? 'Metni Kopyala' : 'Copy Text'}
+                </button>
+              </div>
+              <textarea
+                rows={3}
+                value={caption}
+                onChange={(e) => setCaption(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-stone-50 text-xs text-slate-800 leading-relaxed focus:outline-none focus:ring-2 focus:ring-koha-500"
+              />
             </div>
           </div>
         </div>
