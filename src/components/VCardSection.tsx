@@ -23,6 +23,94 @@ interface VCardSectionProps {
   onOpenKvkk?: (tab?: 'notice' | 'consent') => void;
 }
 
+interface CountryCode {
+  iso: string;
+  flag: string;
+  dial: string;
+  name: string;
+}
+
+const COUNTRY_CODES: CountryCode[] = [
+  { iso: 'TR', flag: '🇹🇷', dial: '+90', name: 'Türkiye' },
+  { iso: 'US', flag: '🇺🇸', dial: '+1', name: 'USA / Canada' },
+  { iso: 'GB', flag: '🇬🇧', dial: '+44', name: 'UK' },
+  { iso: 'DE', flag: '🇩🇪', dial: '+49', name: 'Germany' },
+  { iso: 'FR', flag: '🇫🇷', dial: '+33', name: 'France' },
+  { iso: 'NL', flag: '🇳🇱', dial: '+31', name: 'Netherlands' },
+  { iso: 'ES', flag: '🇪🇸', dial: '+34', name: 'Spain' },
+  { iso: 'IT', flag: '🇮🇹', dial: '+39', name: 'Italy' },
+  { iso: 'PL', flag: '🇵🇱', dial: '+48', name: 'Poland' },
+  { iso: 'SE', flag: '🇸🇪', dial: '+46', name: 'Sweden' },
+  { iso: 'NO', flag: '🇳🇴', dial: '+47', name: 'Norway' },
+  { iso: 'FI', flag: '🇫🇮', dial: '+358', name: 'Finland' },
+  { iso: 'DK', flag: '🇩🇰', dial: '+45', name: 'Denmark' },
+  { iso: 'CH', flag: '🇨🇭', dial: '+41', name: 'Switzerland' },
+  { iso: 'AT', flag: '🇦🇹', dial: '+43', name: 'Austria' },
+  { iso: 'BE', flag: '🇧🇪', dial: '+32', name: 'Belgium' },
+  { iso: 'PT', flag: '🇵🇹', dial: '+351', name: 'Portugal' },
+  { iso: 'IE', flag: '🇮🇪', dial: '+353', name: 'Ireland' },
+  { iso: 'CZ', flag: '🇨🇿', dial: '+420', name: 'Czechia' },
+  { iso: 'GR', flag: '🇬🇷', dial: '+30', name: 'Greece' },
+  { iso: 'BG', flag: '🇧🇬', dial: '+359', name: 'Bulgaria' },
+  { iso: 'RO', flag: '🇷🇴', dial: '+40', name: 'Romania' },
+  { iso: 'HU', flag: '🇭🇺', dial: '+36', name: 'Hungary' },
+  { iso: 'AZ', flag: '🇦🇿', dial: '+994', name: 'Azerbaijan' },
+  { iso: 'GE', flag: '🇬🇪', dial: '+995', name: 'Georgia' },
+  { iso: 'UA', flag: '🇺🇦', dial: '+380', name: 'Ukraine' },
+  { iso: 'RU', flag: '🇷🇺', dial: '+7', name: 'Russia / KZ' },
+  { iso: 'NZ', flag: '🇳🇿', dial: '+64', name: 'New Zealand' },
+  { iso: 'AU', flag: '🇦🇺', dial: '+61', name: 'Australia' },
+  { iso: 'JP', flag: '🇯🇵', dial: '+81', name: 'Japan' },
+  { iso: 'KR', flag: '🇰🇷', dial: '+82', name: 'South Korea' },
+  { iso: 'CN', flag: '🇨🇳', dial: '+86', name: 'China' },
+  { iso: 'IN', flag: '🇮🇳', dial: '+91', name: 'India' },
+  { iso: 'PK', flag: '🇵🇰', dial: '+92', name: 'Pakistan' },
+  { iso: 'SG', flag: '🇸🇬', dial: '+65', name: 'Singapore' },
+  { iso: 'MY', flag: '🇲🇾', dial: '+60', name: 'Malaysia' },
+  { iso: 'ID', flag: '🇮🇩', dial: '+62', name: 'Indonesia' },
+  { iso: 'PH', flag: '🇵🇭', dial: '+63', name: 'Philippines' },
+  { iso: 'AE', flag: '🇦🇪', dial: '+971', name: 'UAE' },
+  { iso: 'SA', flag: '🇸🇦', dial: '+966', name: 'Saudi Arabia' },
+  { iso: 'QA', flag: '🇶🇦', dial: '+974', name: 'Qatar' },
+  { iso: 'EG', flag: '🇪🇬', dial: '+20', name: 'Egypt' },
+  { iso: 'MA', flag: '🇲🇦', dial: '+212', name: 'Morocco' },
+  { iso: 'ZA', flag: '🇿🇦', dial: '+27', name: 'South Africa' },
+  { iso: 'KE', flag: '🇰🇪', dial: '+254', name: 'Kenya' },
+  { iso: 'NG', flag: '🇳🇬', dial: '+234', name: 'Nigeria' },
+  { iso: 'BR', flag: '🇧🇷', dial: '+55', name: 'Brazil' },
+  { iso: 'AR', flag: '🇦🇷', dial: '+54', name: 'Argentina' },
+  { iso: 'MX', flag: '🇲🇽', dial: '+52', name: 'Mexico' },
+  { iso: 'CL', flag: '🇨🇱', dial: '+56', name: 'Chile' },
+  { iso: 'CO', flag: '🇨🇴', dial: '+57', name: 'Colombia' },
+];
+
+const SORTED_DIALS = [...COUNTRY_CODES].sort((a, b) => b.dial.length - a.dial.length);
+
+function splitPhone(raw: string): { dial: string; local: string } {
+  const cleaned = raw.trim();
+  if (!cleaned) return { dial: '+90', local: '' };
+  if (cleaned.startsWith('+')) {
+    const compact = cleaned.replace(/\s+/g, '');
+    const match = SORTED_DIALS.find((c) => compact.startsWith(c.dial));
+    if (match) {
+      return {
+        dial: match.dial,
+        local: compact.slice(match.dial.length).replace(/^0+/, ''),
+      };
+    }
+  }
+  return { dial: '+90', local: cleaned };
+}
+
+function composePhone(dial: string, local: string): string {
+  const raw = local.trim();
+  if (!raw) return '';
+  if (raw.startsWith('+')) return raw.replace(/\s+/g, '');
+  const digits = raw.replace(/[^\d]/g, '').replace(/^0+/, '');
+  if (!digits) return '';
+  return `${dial}${digits}`;
+}
+
 function escapeVCard(v: string): string {
   return v.replace(/\\/g, '\\\\').replace(/\r?\n/g, ' ').replace(/;/g, '\\;').replace(/,/g, '\\,');
 }
@@ -48,6 +136,7 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
   const [busy, setBusy] = useState(false);
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
   const [kvkkAccepted, setKvkkAccepted] = useState(false);
+  const [phoneCode, setPhoneCode] = useState<string>('+90');
   const [data, setData] = useState<VCardState>({
     org: '',
     title: '',
@@ -70,10 +159,12 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
       .then((d: { vcard?: Partial<VCardState> | null } | null) => {
         if (!active || !d?.vcard) return;
         const v = d.vcard;
+        const parsedPhone = splitPhone(String(v.phone || ''));
+        setPhoneCode(parsedPhone.dial);
         setData({
           org: String(v.org || ''),
           title: String(v.title || ''),
-          phone: String(v.phone || ''),
+          phone: parsedPhone.local,
           email: String(v.email || ''),
           website: String(v.website || ''),
           sharePhone: Boolean(v.sharePhone),
@@ -88,6 +179,7 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
   }, [user]);
 
   const effectiveOrg = data.org.trim();
+  const fullPhone = useMemo(() => composePhone(phoneCode, data.phone), [phoneCode, data.phone]);
 
   // RFC 2426 vCard 3.0 formatted with N:Last;First;;; so iOS/Android camera offers "Create New Contact"
   const vcardText = useMemo(() => {
@@ -100,8 +192,8 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
     ];
     if (effectiveOrg) lines.push(`ORG:${escapeVCard(effectiveOrg)}`);
     if (data.title.trim()) lines.push(`TITLE:${escapeVCard(data.title.trim())}`);
-    if (data.sharePhone && data.phone.trim()) {
-      lines.push(`TEL;TYPE=CELL,VOICE:${data.phone.trim().replace(/\s+/g, '')}`);
+    if (data.sharePhone && fullPhone) {
+      lines.push(`TEL;TYPE=CELL,VOICE:${fullPhone}`);
     }
     if (data.shareEmail && data.email.trim()) {
       lines.push(`EMAIL;TYPE=INTERNET:${data.email.trim()}`);
@@ -115,7 +207,17 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
     lines.push(`NOTE:KohaCon27 Istanbul (${badge.regId})`);
     lines.push('END:VCARD');
     return lines.join('\r\n');
-  }, [badge.name, badge.regId, effectiveOrg, data]);
+  }, [badge.name, badge.regId, effectiveOrg, fullPhone, data]);
+
+  const includedFields = useMemo(() => {
+    const items: string[] = [];
+    if (effectiveOrg) items.push(isTr ? 'Kurum' : 'Org');
+    if (data.title.trim()) items.push(isTr ? 'Unvan' : 'Title');
+    if (data.sharePhone && fullPhone) items.push(isTr ? 'Telefon' : 'Phone');
+    if (data.shareEmail && data.email.trim()) items.push(isTr ? 'E-posta' : 'Email');
+    if (data.shareWebsite && data.website.trim()) items.push(isTr ? 'Web' : 'Web');
+    return items;
+  }, [effectiveOrg, data.title, data.sharePhone, fullPhone, data.shareEmail, data.email, data.shareWebsite, data.website, isTr]);
 
   // Render inline QR
   useEffect(() => {
@@ -181,7 +283,7 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ ...data, org: effectiveOrg }),
+        body: JSON.stringify({ ...data, org: effectiveOrg, phone: fullPhone }),
       });
       if (!res.ok) throw new Error('save_failed');
       if (hasAnyData && kvkkAccepted) {
@@ -227,7 +329,7 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
       `*${badge.name}*`,
       effectiveOrg ? `${effectiveOrg}` : '',
       data.title.trim() ? `${data.title.trim()}` : '',
-      data.sharePhone && data.phone.trim() ? `📞 ${data.phone.trim()}` : '',
+      data.sharePhone && fullPhone ? `📞 ${fullPhone}` : '',
       data.shareEmail && data.email.trim() ? `✉️ ${data.email.trim()}` : '',
       data.shareWebsite && data.website.trim() ? `🔗 ${data.website.trim()}` : '',
       `KohaCon27 İstanbul (${badge.regId})`,
@@ -316,6 +418,13 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
               ? 'Telefon kamerasıyla okutulduğunda “Yeni Kişi Oluştur” ekranı açılır.'
               : 'Scanning with a phone camera opens “Create New Contact” directly.'}
           </p>
+          <p className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full px-2.5 py-0.5 inline-flex items-center gap-1 mt-1">
+            {includedFields.length > 0
+              ? `${isTr ? 'QR/VCF içeriği:' : 'In QR/VCF:'} ${includedFields.join(' • ')}`
+              : isTr
+              ? 'QR/VCF içeriği: Yalnızca ad ve kayıt no'
+              : 'In QR/VCF: Name & reg ID only'}
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center justify-center gap-2 w-full">
@@ -345,8 +454,8 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
           </h4>
           <p className="text-[11px] text-slate-500">
             {isTr
-              ? 'Giriş yaka kartı QR kodunuz kişisel veri içermez. Kartvizit QR kodunda kurum, ad ve işaretlediğiniz alanlar paylaşılır.'
-              : 'Your check-in badge QR stays PII-free. Your vCard QR shares your name, organization, and toggled fields.'}
+              ? 'Varsayılan olarak hiçbir bilgi dolu değildir. Girdiğiniz alanlar QR ve .vcf dosyasına otomatik eklenir; isterseniz “Gizli” yapabilirsiniz.'
+              : 'No data is pre-filled by default. Fields you enter are automatically included in QR & .vcf; toggle to hide anytime.'}
           </p>
         </div>
 
@@ -368,73 +477,136 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
           className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs"
         />
 
-        <div className="flex items-center gap-2">
-          <input
-            type="tel"
-            maxLength={40}
-            value={data.phone}
-            onChange={(e) => setData((p) => ({ ...p, phone: e.target.value }))}
-            placeholder={isTr ? 'Telefon (+90 5xx ...)' : 'Phone (+90 5xx ...)'}
-            className="flex-1 px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs"
-          />
-          <button
-            type="button"
-            onClick={() => setData((p) => ({ ...p, sharePhone: !p.sharePhone }))}
-            className={`px-3 py-2.5 rounded-xl border text-[11px] font-bold flex items-center gap-1 shrink-0 transition ${
-              data.sharePhone
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                : 'bg-stone-100 text-slate-500 border-stone-200'
-            }`}
-          >
-            {data.sharePhone ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-            {data.sharePhone ? (isTr ? 'Açık' : 'Shown') : isTr ? 'Gizli' : 'Hidden'}
-          </button>
+        <div className="space-y-1">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+            <select
+              value={phoneCode}
+              onChange={(e) => {
+                setPhoneCode(e.target.value);
+                if (data.phone.trim()) setData((p) => ({ ...p, sharePhone: true }));
+              }}
+              aria-label={isTr ? 'Ülke kodu' : 'Country code'}
+              className="px-2.5 py-2.5 rounded-xl border border-stone-200 bg-white text-xs font-semibold shrink-0 max-w-[132px]"
+            >
+              {COUNTRY_CODES.map((c) => (
+                <option key={c.iso} value={c.dial}>
+                  {c.flag} {c.dial} ({c.iso})
+                </option>
+              ))}
+            </select>
+            <input
+              type="tel"
+              maxLength={32}
+              value={data.phone}
+              onChange={(e) => {
+                const val = e.target.value;
+                setData((p) => ({
+                  ...p,
+                  phone: val,
+                  sharePhone: val.trim().length > 0 ? true : false,
+                }));
+              }}
+              placeholder={isTr ? '5xx xxx xx xx' : 'Phone number'}
+              className="flex-1 min-w-[120px] px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs"
+            />
+            <button
+              type="button"
+              onClick={() => setData((p) => ({ ...p, sharePhone: !p.sharePhone }))}
+              className={`px-3 py-2.5 rounded-xl border text-[11px] font-bold flex items-center gap-1 shrink-0 transition ${
+                data.sharePhone
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-stone-100 text-slate-500 border-stone-200'
+              }`}
+            >
+              {data.sharePhone ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+              {data.sharePhone ? (isTr ? 'Açık' : 'Shown') : isTr ? 'Gizli' : 'Hidden'}
+            </button>
+          </div>
+          {data.phone.trim() && !data.sharePhone && (
+            <p className="text-[10px] font-semibold text-amber-700 pl-1">
+              {isTr
+                ? 'Telefon girildi ama şu an QR/VCF’te gizli — göstermek için “Gizli” düğmesine basın.'
+                : 'Phone entered but currently hidden from QR/VCF — tap “Hidden” to show.'}
+            </p>
+          )}
         </div>
 
-        <div className="flex items-center gap-2">
-          <input
-            type="email"
-            maxLength={160}
-            value={data.email}
-            onChange={(e) => setData((p) => ({ ...p, email: e.target.value }))}
-            placeholder={isTr ? 'E-posta adresi' : 'Email address'}
-            className="flex-1 px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs"
-          />
-          <button
-            type="button"
-            onClick={() => setData((p) => ({ ...p, shareEmail: !p.shareEmail }))}
-            className={`px-3 py-2.5 rounded-xl border text-[11px] font-bold flex items-center gap-1 shrink-0 transition ${
-              data.shareEmail
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                : 'bg-stone-100 text-slate-500 border-stone-200'
-            }`}
-          >
-            {data.shareEmail ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-            {data.shareEmail ? (isTr ? 'Açık' : 'Shown') : isTr ? 'Gizli' : 'Hidden'}
-          </button>
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <input
+              type="email"
+              maxLength={160}
+              value={data.email}
+              onChange={(e) => {
+                const val = e.target.value;
+                setData((p) => ({
+                  ...p,
+                  email: val,
+                  shareEmail: val.trim().length > 0 ? true : false,
+                }));
+              }}
+              placeholder={isTr ? 'E-posta adresi' : 'Email address'}
+              className="flex-1 px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs"
+            />
+            <button
+              type="button"
+              onClick={() => setData((p) => ({ ...p, shareEmail: !p.shareEmail }))}
+              className={`px-3 py-2.5 rounded-xl border text-[11px] font-bold flex items-center gap-1 shrink-0 transition ${
+                data.shareEmail
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-stone-100 text-slate-500 border-stone-200'
+              }`}
+            >
+              {data.shareEmail ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+              {data.shareEmail ? (isTr ? 'Açık' : 'Shown') : isTr ? 'Gizli' : 'Hidden'}
+            </button>
+          </div>
+          {data.email.trim() && !data.shareEmail && (
+            <p className="text-[10px] font-semibold text-amber-700 pl-1">
+              {isTr
+                ? 'E-posta girildi ama şu an QR/VCF’te gizli — göstermek için “Gizli” düğmesine basın.'
+                : 'Email entered but currently hidden from QR/VCF — tap “Hidden” to show.'}
+            </p>
+          )}
         </div>
 
-        <div className="flex items-center gap-2">
-          <input
-            type="text"
-            maxLength={240}
-            value={data.website}
-            onChange={(e) => setData((p) => ({ ...p, website: e.target.value }))}
-            placeholder="LinkedIn / GitHub / Web (https://...)"
-            className="flex-1 px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs"
-          />
-          <button
-            type="button"
-            onClick={() => setData((p) => ({ ...p, shareWebsite: !p.shareWebsite }))}
-            className={`px-3 py-2.5 rounded-xl border text-[11px] font-bold flex items-center gap-1 shrink-0 transition ${
-              data.shareWebsite
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                : 'bg-stone-100 text-slate-500 border-stone-200'
-            }`}
-          >
-            {data.shareWebsite ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-            {data.shareWebsite ? (isTr ? 'Açık' : 'Shown') : isTr ? 'Gizli' : 'Hidden'}
-          </button>
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              maxLength={240}
+              value={data.website}
+              onChange={(e) => {
+                const val = e.target.value;
+                setData((p) => ({
+                  ...p,
+                  website: val,
+                  shareWebsite: val.trim().length > 0 ? true : false,
+                }));
+              }}
+              placeholder="LinkedIn / GitHub / Web (https://...)"
+              className="flex-1 px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs"
+            />
+            <button
+              type="button"
+              onClick={() => setData((p) => ({ ...p, shareWebsite: !p.shareWebsite }))}
+              className={`px-3 py-2.5 rounded-xl border text-[11px] font-bold flex items-center gap-1 shrink-0 transition ${
+                data.shareWebsite
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-stone-100 text-slate-500 border-stone-200'
+              }`}
+            >
+              {data.shareWebsite ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+              {data.shareWebsite ? (isTr ? 'Açık' : 'Shown') : isTr ? 'Gizli' : 'Hidden'}
+            </button>
+          </div>
+          {data.website.trim() && !data.shareWebsite && (
+            <p className="text-[10px] font-semibold text-amber-700 pl-1">
+              {isTr
+                ? 'Web sitesi girildi ama şu an QR/VCF’te gizli — göstermek için “Gizli” düğmesine basın.'
+                : 'Website entered but currently hidden from QR/VCF — tap “Hidden” to show.'}
+            </p>
+          )}
         </div>
 
         <label className="flex items-start gap-2.5 p-3 rounded-xl border border-stone-200 bg-stone-50/70 text-[11px] text-slate-600 cursor-pointer">
