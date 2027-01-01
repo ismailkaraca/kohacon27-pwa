@@ -248,12 +248,18 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
   useEffect(() => {
     if (!fullscreenOpen) return;
     if (fullCanvasRef.current) {
-      QRCode.toCanvas(fullCanvasRef.current, vcardText, {
+      const c = fullCanvasRef.current;
+      QRCode.toCanvas(c, vcardText, {
         width: 720,
-        margin: 1,
+        margin: 2,
         errorCorrectionLevel: 'M',
         color: { dark: '#000000', light: '#ffffff' },
-      }).catch(() => {});
+      })
+        .then(() => {
+          c.style.width = '100%';
+          c.style.height = '100%';
+        })
+        .catch(() => {});
     }
     let wakeLock: { release: () => Promise<void> } | null = null;
     const nav = navigator as Navigator & {
@@ -722,7 +728,7 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
       {fullscreenOpen && (
         <div
           onClick={() => setFullscreenOpen(false)}
-          className="fixed inset-0 z-[95] flex flex-col items-center justify-between p-3 py-4 text-center"
+          className="fixed inset-0 z-[95] flex flex-col items-center justify-between px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center overflow-hidden"
           style={{ backgroundColor: '#ffffff', color: '#0f172a' }}
         >
           <div className="w-full flex items-center justify-between gap-2 px-1 shrink-0" onClick={(e) => e.stopPropagation()}>
@@ -741,22 +747,32 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
           </div>
 
           <div
-            className="flex-1 flex items-center justify-center w-full"
+            className="flex-1 min-h-0 flex items-center justify-center w-full p-1"
             onClick={(e) => e.stopPropagation()}
           >
-            <canvas
-              ref={fullCanvasRef}
-              className="w-[min(94vw,74dvh)] h-[min(94vw,74dvh)] object-contain"
-              style={{ imageRendering: 'pixelated' }}
-            />
+            <div
+              className="aspect-square flex items-center justify-center"
+              style={{
+                width: 'min(92vw, 66dvh)',
+                height: 'min(92vw, 66dvh)',
+                maxWidth: '100%',
+                maxHeight: '100%',
+              }}
+            >
+              <canvas
+                ref={fullCanvasRef}
+                className="block max-w-full max-h-full"
+                style={{ width: '100%', height: '100%', imageRendering: 'pixelated' }}
+              />
+            </div>
           </div>
 
           <div className="w-full flex flex-col items-center gap-2 shrink-0 px-1" onClick={(e) => e.stopPropagation()}>
-            <p className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold">
+            <p className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] sm:text-[11px] font-semibold leading-snug">
               <Sun className="w-3.5 h-3.5 shrink-0" />
               {isTr
-                ? 'Ekran açık tutuldu — hızlı okuma için parlaklığı en yükseğe alın.'
-                : 'Screen kept awake — set brightness to max for fast scanning.'}
+                ? 'Tarayıcı kısıtı nedeniyle parlaklığı cihaz ayarından en yükseğe alın.'
+                : 'Due to browser limits, raise screen brightness manually for fastest scan.'}
             </p>
             <div className="flex items-center gap-2">
               <button
