@@ -102,6 +102,7 @@ import { QrCameraScanner } from './components/QrCameraScanner';
 import { AdminDashboard } from './components/AdminDashboard';
 import { VCardSection } from './components/VCardSection';
 import { CertificateModal } from './components/CertificateModal';
+import { KvkkModal } from './components/KvkkModal';
 import { KioskView } from './components/KioskView';
 import { PhotoWallSection, SponsorsSection } from './components/CommunityExtras';
 import { downloadSessionsIcs, getGoogleCalendarUrl } from './utils/calendar';
@@ -345,6 +346,7 @@ export default function App() {
     }
   });
   const [certificateOpen, setCertificateOpen] = useState<boolean>(false);
+  const [kvkkModalTab, setKvkkModalTab] = useState<'notice' | 'consent' | null>(null);
   const [sessionRatings, setSessionRatings] = useState<Record<string, SessionRatingSummary>>({});
   const [rateScore, setRateScore] = useState<number>(5);
   const [rateComment, setRateComment] = useState<string>('');
@@ -3495,6 +3497,7 @@ export default function App() {
                             badge={badge}
                             lang={lang}
                             onNotify={pushToast}
+                            onOpenKvkk={(tab) => setKvkkModalTab(tab || 'notice')}
                           />
                         </div>
                       )}
@@ -4270,6 +4273,22 @@ export default function App() {
           </>
         )}
       </main>
+
+      {/* Compact Privacy / KVKK Footer */}
+      {!inAdminView && (
+        <footer className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-2 pb-24 md:pb-8 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+          <span>© 2027 KohaCon27 İstanbul</span>
+          <span>•</span>
+          <button
+            type="button"
+            onClick={() => setKvkkModalTab('notice')}
+            className="inline-flex items-center gap-1 font-semibold text-slate-600 hover:text-koha-600 transition"
+          >
+            <ShieldCheck className="w-3.5 h-3.5 text-koha-600" />
+            {isTr ? 'KVKK Aydınlatma & Açık Rıza' : 'KVKK Privacy & Consent'}
+          </button>
+        </footer>
+      )}
 
       {/* Bottom Navigation Bar (mobile only; desktop uses sticky top nav) */}
       {!inAdminView && (
@@ -5578,6 +5597,16 @@ export default function App() {
           lang={lang}
           hasCheckIn={myCheckins.some((c) => c.checkinType === 'check-in')}
           onClose={() => setCertificateOpen(false)}
+        />
+      )}
+
+      {kvkkModalTab && (
+        <KvkkModal
+          lang={lang}
+          user={authUser}
+          initialTab={kvkkModalTab}
+          onClose={() => setKvkkModalTab(null)}
+          onNotify={pushToast}
         />
       )}
 

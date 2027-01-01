@@ -2032,6 +2032,103 @@ app.get('/api/public/weather', async (_req, res) => {
   }
 });
 
+// ---------------------------
+// KVKK (Law No. 6698) Explicit Consent & Right to Erasure
+// ---------------------------
+const KVKK_POLICY_VERSION = '2027-v1';
+
+app.get('/api/privacy/consent', async (req, res) => {
+  const user = await verifyUserRequest(req, res);
+  if (!user) return;
+  try {
+    const snap = await db.collection('_kvkk_consents').doc(user.uid).get();
+    res.set('Cache-Control', 'no-store');
+    if (!snap.exists) {
+      return res.json({
+        consent: {
+          crossBorderStorage: false,
+          vcardSharing: false,
+          photoWall: false,
+          version: KVKK_POLICY_VERSION,
+          updatedAt: null,
+        },
+      });
+    }
+    const d = snap.data() || {};
+    return res.json({
+      consent: {
+        crossBorderStorage: Boolean(d.crossBorderStorage),
+        vcardSharing: Boolean(d.vcardSharing),
+        photoWall: Boolean(d.photoWall),
+        version: String(d.version || KVKK_POLICY_VERSION),
+        updatedAt:
+          d.updatedAt && typeof d.updatedAt.toMillis === 'function'
+            ? d.updatedAt.toMillis()
+            : null,
+      },
+    });
+  } catch (err) {
+    console.error('KVKK consent fetch error:', err);
+    return res.status(503).json({ error: 'Unable to load consent preferences.' });
+  }
+});
+
+app.post('/api/privacy/consent', async (req, res) => {
+  const user = await verifyUserRequest(req, res);
+  if (!user) return;
+  const payload = {
+    crossBorderStorage: Boolean(req.body?.crossBorderStorage),
+    vcardSharing: Boolean(req.body?.vcardSharing),
+    photoWall: Boolean(req.body?.photoWall),
+    version: KVKK_POLICY_VERSION,
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+  try {
+    await db.collection('_kvkk_consents').doc(user.uid).set(payload);
+    return res.json({ ok: true, consent: { ...payload, updatedAt: Date.now() } });
+  } catch (err) {
+    console.error('KVKK consent save error:', err);
+    return res.status(503).json({ error: 'Unable to save consent preferences.' });
+  }
+});
+
+app.post('/api/privacy/delete-my-data', async (req, res) => {
+  const user = await verifyUserRequest(req, res);
+  if (!user) return;
+  try {
+    const batch = db.batch();
+    batch.delete(db.collection('_vcard_profiles').doc(user.uid));
+    batch.delete(db.collection('_kvkk_consents').doc(user.uid));
+
+    const [subsSnap, ratingsSnap, photosSnap] = await Promise.all([
+      db.collection('_push_subscriptions').where('uid', '==', user.uid).get(),
+      db.collection('_session_ratings').where('uid', '==', user.uid).get(),
+      db.collection('_photo_wall').where('uid', '==', user.uid).get(),
+    ]);
+    subsSnap.docs.forEach((d) => batch.delete(d.ref));
+    ratingsSnap.docs.forEach((d) => batch.delete(d.ref));
+    photosSnap.docs.forEach((d) => batch.delete(d.ref));
+
+    await batch.commit();
+    ratingsCache = null;
+    ratingsCachedAt = 0;
+    invalidatePhotosCache();
+    invalidateOverviewCache();
+    return res.json({
+      ok: true,
+      deleted: {
+        vcard: true,
+        pushSubscriptions: subsSnap.size,
+        ratings: ratingsSnap.size,
+        photos: photosSnap.size,
+      },
+    });
+  } catch (err) {
+    console.error('KVKK erasure error:', err);
+    return res.status(503).json({ error: 'Unable to erase personal data right now.' });
+  }
+});
+
 app.post('/api/admin/invalidate-cache', async (req, res) => {
   const admin = await verifyAdminRequest(req, res);
   if (!admin) return;

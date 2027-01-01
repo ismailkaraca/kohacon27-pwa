@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import { Contact, Download, Eye, EyeOff, Maximize2, Save, Share2, Sun, X } from 'lucide-react';
+import { Contact, Download, Eye, EyeOff, Maximize2, Save, Share2, ShieldCheck, Sun, X } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import type { AttendeeBadge, Lang } from '../types';
 
@@ -20,6 +20,7 @@ interface VCardSectionProps {
   badge: AttendeeBadge;
   lang: Lang;
   onNotify: (msg: string, tone?: 'info' | 'success' | 'warning') => void;
+  onOpenKvkk?: (tab?: 'notice' | 'consent') => void;
 }
 
 function escapeVCard(v: string): string {
@@ -34,21 +35,28 @@ function splitName(fullName: string): { first: string; last: string } {
   return { first, last };
 }
 
-export const VCardSection: React.FC<VCardSectionProps> = ({ user, badge, lang, onNotify }) => {
+export const VCardSection: React.FC<VCardSectionProps> = ({
+  user,
+  badge,
+  lang,
+  onNotify,
+  onOpenKvkk,
+}) => {
   const isTr = lang === 'tr';
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fullCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [busy, setBusy] = useState(false);
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
+  const [kvkkAccepted, setKvkkAccepted] = useState(false);
   const [data, setData] = useState<VCardState>({
-    org: badge.org || '',
+    org: '',
     title: '',
     phone: '',
-    email: user.email || '',
+    email: '',
     website: '',
-    sharePhone: true,
-    shareEmail: true,
-    shareWebsite: true,
+    sharePhone: false,
+    shareEmail: false,
+    shareWebsite: false,
   });
 
   useEffect(() => {
@@ -63,23 +71,23 @@ export const VCardSection: React.FC<VCardSectionProps> = ({ user, badge, lang, o
         if (!active || !d?.vcard) return;
         const v = d.vcard;
         setData({
-          org: String(v.org || badge.org || ''),
+          org: String(v.org || ''),
           title: String(v.title || ''),
           phone: String(v.phone || ''),
-          email: String(v.email || user.email || ''),
+          email: String(v.email || ''),
           website: String(v.website || ''),
-          sharePhone: v.sharePhone !== false,
-          shareEmail: v.shareEmail !== false,
-          shareWebsite: v.shareWebsite !== false,
+          sharePhone: Boolean(v.sharePhone),
+          shareEmail: Boolean(v.shareEmail),
+          shareWebsite: Boolean(v.shareWebsite),
         });
       })
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, [user, badge.org]);
+  }, [user]);
 
-  const effectiveOrg = data.org.trim() || badge.org || '';
+  const effectiveOrg = data.org.trim();
 
   // RFC 2426 vCard 3.0 formatted with N:Last;First;;; so iOS/Android camera offers "Create New Contact"
   const vcardText = useMemo(() => {
@@ -148,6 +156,22 @@ export const VCardSection: React.FC<VCardSectionProps> = ({ user, badge, lang, o
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    const hasAnyData = Boolean(
+      data.org.trim() ||
+        data.title.trim() ||
+        data.phone.trim() ||
+        data.email.trim() ||
+        data.website.trim()
+    );
+    if (hasAnyData && !kvkkAccepted) {
+      onNotify(
+        isTr
+          ? 'Bilgilerinizi kaydetmek için lütfen KVKK açık rıza kutusunu işaretleyin.'
+          : 'Please check the KVKK explicit consent box before saving personal details.',
+        'warning'
+      );
+      return;
+    }
     setBusy(true);
     try {
       const token = await user.getIdToken();
@@ -160,6 +184,16 @@ export const VCardSection: React.FC<VCardSectionProps> = ({ user, badge, lang, o
         body: JSON.stringify({ ...data, org: effectiveOrg }),
       });
       if (!res.ok) throw new Error('save_failed');
+      if (hasAnyData && kvkkAccepted) {
+        void fetch('/api/privacy/consent', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ vcardSharing: true }),
+        }).catch(() => {});
+      }
       onNotify(
         isTr
           ? 'Kartvizit bilgileriniz kaydedildi.'
@@ -403,20 +437,63 @@ export const VCardSection: React.FC<VCardSectionProps> = ({ user, badge, lang, o
           </button>
         </div>
 
-        <button
-          type="submit"
-          disabled={busy}
-          className="w-full py-2.5 rounded-xl bg-koha-600 hover:bg-koha-700 disabled:opacity-60 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"
-        >
-          <Save className="w-3.5 h-3.5" />
-          {busy
-            ? isTr
-              ? 'Kaydediliyor...'
-              : 'Saving...'
-            : isTr
-            ? 'Kartviziti Kaydet'
-            : 'Save Business Card'}
-        </button>
+        <label className="flex items-start gap-2.5 p-3 rounded-xl border border-stone-200 bg-stone-50/70 text-[11px] text-slate-600 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={kvkkAccepted}
+            onChange={(e) => setKvkkAccepted(e.target.checked)}
+            className="mt-0.5 w-4 h-4 accent-koha-600 shrink-0"
+          />
+          <span className="leading-snug">
+            {isTr
+              ? 'Girdiğim ve paylaşımını açtığım bilgilerin Kartvizit QR kodumda yer alması ve Google Cloud (europe-west2, Londra) altyapısında saklanması için '
+              : 'I explicitly consent to the fields I enter and enable being stored on Google Cloud (europe-west2, London) for my vCard QR under the '}
+            {onOpenKvkk ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  onOpenKvkk('notice');
+                }}
+                className="font-bold text-koha-700 underline hover:text-koha-800"
+              >
+                {isTr ? 'KVKK Aydınlatma Metni & Açık Rıza' : 'KVKK Privacy Notice & Consent'}
+              </button>
+            ) : (
+              <span className="font-bold text-slate-800">
+                {isTr ? 'KVKK Aydınlatma Metni' : 'KVKK Privacy Notice'}
+              </span>
+            )}
+            {isTr ? ' kapsamında açık rıza veriyorum.' : '.'}
+          </span>
+        </label>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="submit"
+            disabled={busy}
+            className="flex-1 min-w-[160px] py-2.5 rounded-xl bg-koha-600 hover:bg-koha-700 disabled:opacity-60 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"
+          >
+            <Save className="w-3.5 h-3.5" />
+            {busy
+              ? isTr
+                ? 'Kaydediliyor...'
+                : 'Saving...'
+              : isTr
+              ? 'Kartviziti Kaydet'
+              : 'Save Business Card'}
+          </button>
+          {onOpenKvkk && (
+            <button
+              type="button"
+              onClick={() => onOpenKvkk('notice')}
+              className="px-3.5 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 transition"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-koha-600" />
+              {isTr ? 'KVKK & Veri Silme' : 'KVKK & Erasure'}
+            </button>
+          )}
+        </div>
       </form>
 
       {/* FULLSCREEN PURE-WHITE QR MODAL */}
