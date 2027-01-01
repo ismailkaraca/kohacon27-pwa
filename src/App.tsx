@@ -366,6 +366,10 @@ export default function App() {
     maxMealsPerDay: 1,
     remaining: 1,
   });
+  const [homeSubTab, setHomeSubTab] = useState<'program' | 'photos'>('program');
+  const [cardSubTab, setCardSubTab] = useState<'vcard' | 'lunch' | 'profile'>('vcard');
+  const [lunchQrFullOpen, setLunchQrFullOpen] = useState<boolean>(false);
+  const lunchQrFullCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [sessionRatings, setSessionRatings] = useState<Record<string, SessionRatingSummary>>({});
   const [rateScore, setRateScore] = useState<number>(5);
   const [rateComment, setRateComment] = useState<string>('');
@@ -989,22 +993,49 @@ export default function App() {
     return Object.values({ ...approvedQuestionsMap, ...ownQuestionsMap });
   }, [authUser, isAdmin, questions, approvedQuestionsMap, ownQuestionsMap]);
 
-  // Render real QR code onto canvas when My Badge is visible
+  // Render real QR code onto canvas when Lunch QR Pass is visible
   useEffect(() => {
-    if (activeTab !== 'qr' || qrSubTab !== 'badge' || !badge || !qrCanvasRef.current) return;
+    if (activeTab !== 'qr' || qrSubTab !== 'badge' || cardSubTab !== 'lunch' || !badge || !qrCanvasRef.current) return;
     const payload = JSON.stringify({
       event: 'KohaCon27',
-      uid: badge.uid,
       regId: badge.regId,
-      name: badge.name,
-      role: badge.badgeCategory,
     });
     QRCode.toCanvas(qrCanvasRef.current, payload, {
-      width: 184,
+      width: 210,
       margin: 1,
-      color: { dark: '#1E293B', light: '#FFFFFF' },
+      color: { dark: '#000000', light: '#FFFFFF' },
     }).catch((err) => console.error('QR render error:', err));
-  }, [activeTab, qrSubTab, badge]);
+  }, [activeTab, qrSubTab, cardSubTab, badge]);
+
+  // Render edge-to-edge fullscreen Lunch QR + Wake Lock
+  useEffect(() => {
+    if (!lunchQrFullOpen || !badge) return;
+    if (lunchQrFullCanvasRef.current) {
+      const payload = JSON.stringify({
+        event: 'KohaCon27',
+        regId: badge.regId,
+      });
+      QRCode.toCanvas(lunchQrFullCanvasRef.current, payload, {
+        width: 720,
+        margin: 1,
+        errorCorrectionLevel: 'M',
+        color: { dark: '#000000', light: '#FFFFFF' },
+      }).catch(() => {});
+    }
+    let wakeLock: { release: () => Promise<void> } | null = null;
+    const nav = navigator as Navigator & {
+      wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+    };
+    nav.wakeLock
+      ?.request('screen')
+      .then((wl) => {
+        wakeLock = wl;
+      })
+      .catch(() => {});
+    return () => {
+      wakeLock?.release().catch(() => {});
+    };
+  }, [lunchQrFullOpen, badge]);
 
   const unreadCount = useMemo(
     () => announcements.filter((a) => !lastSeenAnnIds.includes(annVersionKey(a))).length,
@@ -2483,25 +2514,26 @@ export default function App() {
   return (
     <div className="relative min-h-screen w-full bg-rami-bg flex flex-col">
       {/* Sticky Header */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-rami-stone">
-        <div className="max-w-7xl mx-auto w-full px-3.5 sm:px-6 lg:px-8 py-2.5 md:py-3 flex items-center justify-between gap-3">
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-rami-stone w-full max-w-full overflow-x-clip">
+        <div className="max-w-7xl mx-auto w-full px-2.5 sm:px-6 lg:px-8 py-2 md:py-3 flex items-center justify-between gap-1.5 sm:gap-3 min-w-0">
           <button
             type="button"
             onClick={() => {
               setActiveTab('schedule');
+              setHomeSubTab('program');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="flex items-center gap-2.5 min-w-0 text-left shrink-0"
+            className="flex items-center gap-2 min-w-0 text-left shrink"
           >
             <img
               src="/kohacon27-header-logo.png"
               alt="KohaCon27 İstanbul"
-              className="h-9 sm:h-11 w-auto object-contain block dark:hidden shrink-0"
+              className="h-7 sm:h-10 w-auto max-w-[108px] sm:max-w-none object-contain object-left block dark:hidden shrink-0"
             />
             <img
               src="/kohacon27-header-logo-dark.png"
               alt="KohaCon27 İstanbul"
-              className="h-9 sm:h-11 w-auto object-contain hidden dark:block shrink-0"
+              className="h-7 sm:h-10 w-auto max-w-[108px] sm:max-w-none object-contain object-left hidden dark:block shrink-0"
             />
             <h1 className="sr-only">KohaCon27 İstanbul</h1>
             <p className="hidden xl:block text-[11px] font-medium text-slate-500 border-l border-stone-200 pl-2.5 truncate">
@@ -2537,7 +2569,7 @@ export default function App() {
             })}
           </nav>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             {isAdmin && (
               <button
                 type="button"
@@ -2545,17 +2577,18 @@ export default function App() {
                   setActiveTab(activeTab === 'admin' ? 'schedule' : 'admin');
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className={`relative px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition flex items-center gap-1 border ${
+                className={`relative p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl text-[11px] font-bold transition flex items-center gap-1 border shrink-0 ${
                   activeTab === 'admin'
                     ? 'bg-slate-900 text-white border-slate-900'
                     : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
                 }`}
                 aria-label={t(lang, 'adminBtn')}
+                title={t(lang, 'adminBtn')}
               >
-                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                <span className="whitespace-nowrap">{t(lang, 'adminBtn')}</span>
+                <ShieldCheck className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+                <span className="hidden sm:inline whitespace-nowrap">{t(lang, 'adminBtn')}</span>
                 {pendingQaCount > 0 && activeTab !== 'admin' && (
-                  <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-600 text-white text-[9px] font-extrabold flex items-center justify-center ring-2 ring-white">
+                  <span className="absolute -top-1 -right-1 min-w-[15px] h-[15px] px-0.5 rounded-full bg-rose-600 text-white text-[9px] font-extrabold flex items-center justify-center ring-2 ring-white">
                     {pendingQaCount > 9 ? '9+' : pendingQaCount}
                   </span>
                 )}
@@ -2565,17 +2598,17 @@ export default function App() {
             <button
               type="button"
               onClick={handleToggleLanguage}
-              className="px-2 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 border border-stone-200 text-[11px] font-bold text-slate-700 transition flex items-center gap-1"
+              className="px-1.5 sm:px-2 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 border border-stone-200 text-[11px] font-bold text-slate-700 transition flex items-center gap-1 shrink-0"
               aria-label="Change Language"
             >
-              <Globe className="w-3.5 h-3.5 text-bosphorus-600" />
+              <Globe className="hidden sm:inline w-3.5 h-3.5 text-bosphorus-600" />
               <span>{isTr ? 'EN' : 'TR'}</span>
             </button>
 
             <button
               type="button"
               onClick={cycleTheme}
-              className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition flex items-center gap-1.5 shadow-sm ${
+              className={`p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border text-[11px] font-bold transition flex items-center gap-1.5 shadow-sm shrink-0 ${
                 isDark
                   ? 'bg-slate-800 hover:bg-slate-700 text-amber-300 border-slate-600'
                   : 'bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-300'
@@ -2596,7 +2629,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setPwaModalOpen(true)}
-              className="p-2 rounded-xl bg-koha-50 hover:bg-koha-100 text-koha-700 border border-koha-100 transition"
+              className="p-1.5 sm:p-2 rounded-xl bg-koha-50 hover:bg-koha-100 text-koha-700 border border-koha-100 transition shrink-0"
               title={isTr ? 'Uygulamayı İndir / Yükle' : 'Install App'}
               aria-label="Install App"
             >
@@ -2606,12 +2639,12 @@ export default function App() {
             <button
               type="button"
               onClick={handleOpenAnnouncements}
-              className="relative p-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-700 border border-stone-200 transition"
+              className="relative p-1.5 sm:p-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-700 border border-stone-200 transition shrink-0"
               aria-label="Announcements"
             >
               <Bell className="w-4 h-4" />
               {unreadCount > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center shadow ring-2 ring-white">
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-600 text-white text-[9px] font-bold flex items-center justify-center shadow ring-2 ring-white">
                   {unreadCount > 9 ? '9+' : unreadCount}
                 </span>
               )}
@@ -2619,14 +2652,14 @@ export default function App() {
 
             {authReady && (
               authUser ? (
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1 shrink-0">
                   <span className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-stone-50 border border-stone-200 text-[11px] font-semibold text-slate-700 max-w-[150px] truncate">
                     {authUser.displayName || badge?.name || authUser.email || (isTr ? 'Katılımcı' : 'Attendee')}
                   </span>
                   <button
                     type="button"
                     onClick={() => void signOutUser()}
-                    className="p-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 border border-stone-200 text-slate-700 transition flex items-center gap-1"
+                    className="p-1.5 sm:p-2 rounded-xl bg-stone-100 hover:bg-stone-200 border border-stone-200 text-slate-700 transition flex items-center gap-1 shrink-0"
                     title={t(lang, 'signOutBtn')}
                     aria-label={t(lang, 'signOutBtn')}
                   >
@@ -2637,10 +2670,11 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => void ensureSignedIn()}
-                  className="px-2.5 md:px-4 py-1.5 md:py-2 rounded-xl bg-koha-600 hover:bg-koha-700 text-white text-[11px] md:text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap shadow-sm"
+                  className="px-2 sm:px-3.5 py-1.5 rounded-xl bg-koha-600 hover:bg-koha-700 text-white text-[11px] md:text-xs font-bold transition flex items-center gap-1 whitespace-nowrap shadow-sm shrink-0"
                 >
                   <LogIn className="w-3.5 h-3.5 shrink-0" />
-                  <span>{t(lang, 'gmailSignInHeader')}</span>
+                  <span className="hidden sm:inline">{t(lang, 'gmailSignInHeader')}</span>
+                  <span className="sm:hidden">{isTr ? 'Giriş' : 'In'}</span>
                 </button>
               )
             )}
@@ -2944,20 +2978,56 @@ export default function App() {
           </div>
         ) : (
           <>
-            {/* MODULE 1: SCHEDULE */}
+            {/* MODULE 1: HOME (PROGRAM & PHOTO WALL SUB-TABS) */}
             {activeTab === 'schedule' && (
-              <section className="lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start space-y-4 lg:space-y-0">
-                <div className="lg:col-span-8 xl:col-span-9 space-y-4 min-w-0">
-                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                    <div>
-                      <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-koha-50 border border-koha-100 text-koha-700 text-[10px] font-bold mb-1">
-                        <Sparkles className="w-3 h-3" /> {t(lang, 'officialTag')}
+              <div className="space-y-4">
+                <div className="flex items-center gap-1.5 bg-white p-1 rounded-2xl border border-stone-200 w-fit max-w-full shadow-sm">
+                  <button
+                    type="button"
+                    onClick={() => setHomeSubTab('program')}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap ${
+                      homeSubTab === 'program'
+                        ? 'bg-koha-600 text-white shadow-sm'
+                        : 'text-slate-600 hover:bg-stone-100'
+                    }`}
+                  >
+                    {isTr ? '📅 Program Akışı' : '📅 Schedule'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setHomeSubTab('photos')}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap ${
+                      homeSubTab === 'photos'
+                        ? 'bg-koha-600 text-white shadow-sm'
+                        : 'text-slate-600 hover:bg-stone-100'
+                    }`}
+                  >
+                    {isTr ? '📸 Fotoğraf Duvarı & Oylama' : '📸 Photo Wall & Voting'}
+                  </button>
+                </div>
+
+                {homeSubTab === 'photos' && (
+                  <PhotoWallSection
+                    lang={lang}
+                    authUser={authUser}
+                    authorNameDefault={badge?.name || authUser?.displayName || ''}
+                    ensureSignedIn={() => ensureSignedIn()}
+                    onNotify={pushToast}
+                  />
+                )}
+
+                <section className={`${homeSubTab === 'photos' ? 'hidden' : 'lg:grid'} lg:grid-cols-12 lg:gap-6 lg:items-start space-y-4 lg:space-y-0`}>
+                  <div className="lg:col-span-8 xl:col-span-9 space-y-4 min-w-0">
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                      <div>
+                        <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-koha-50 border border-koha-100 text-koha-700 text-[10px] font-bold mb-1">
+                          <Sparkles className="w-3 h-3" /> {t(lang, 'officialTag')}
+                        </div>
+                        <h2 className="text-lg md:text-2xl font-extrabold text-slate-900 leading-tight">
+                          {t(lang, 'scheduleTitle')}
+                        </h2>
+                        <p className="text-xs text-slate-500 mt-0.5">{t(lang, 'scheduleDesc')}</p>
                       </div>
-                      <h2 className="text-lg md:text-2xl font-extrabold text-slate-900 leading-tight">
-                        {t(lang, 'scheduleTitle')}
-                      </h2>
-                      <p className="text-xs text-slate-500 mt-0.5">{t(lang, 'scheduleDesc')}</p>
-                    </div>
                     <div className="flex items-center gap-2 shrink-0">
                       {isAdmin && (
                         <button
@@ -3395,6 +3465,7 @@ export default function App() {
                   </div>
                 </aside>
               </section>
+              </div>
             )}
 
             {/* MODULE 2: SPEAKERS */}
@@ -3524,9 +3595,47 @@ export default function App() {
                       </div>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                      {badge && (
-                        <div className="lg:col-span-5 bg-white rounded-3xl border border-stone-200 shadow-sm overflow-hidden">
+                    <div className="space-y-4">
+                      {/* Sub-tabs inside Kartım */}
+                      <div className="flex flex-wrap items-center gap-1.5 bg-white p-1 rounded-2xl border border-stone-200 w-fit max-w-full shadow-sm">
+                        <button
+                          type="button"
+                          onClick={() => setCardSubTab('vcard')}
+                          className={`px-3.5 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap ${
+                            cardSubTab === 'vcard'
+                              ? 'bg-koha-600 text-white shadow-sm'
+                              : 'text-slate-600 hover:bg-stone-100'
+                          }`}
+                        >
+                          {isTr ? '💼 Kartvizit' : '💼 Business Card'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCardSubTab('lunch')}
+                          className={`px-3.5 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap ${
+                            cardSubTab === 'lunch'
+                              ? 'bg-koha-600 text-white shadow-sm'
+                              : 'text-slate-600 hover:bg-stone-100'
+                          }`}
+                        >
+                          {isTr ? '🍽️ Yemek QR' : '🍽️ Lunch QR'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCardSubTab('profile')}
+                          className={`px-3.5 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap ${
+                            cardSubTab === 'profile'
+                              ? 'bg-koha-600 text-white shadow-sm'
+                              : 'text-slate-600 hover:bg-stone-100'
+                          }`}
+                        >
+                          {isTr ? '👤 Profil & Sertifika' : '👤 Profile & Certificate'}
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                      {badge && cardSubTab === 'lunch' && (
+                        <div className="lg:col-span-6 lg:col-start-4 bg-white rounded-3xl border border-stone-200 shadow-sm overflow-hidden">
                           <div className="bg-gradient-to-br from-koha-700 via-koha-600 to-bosphorus-700 p-5 text-white flex items-start justify-between gap-2">
                             <div>
                               <span className="inline-block px-2.5 py-0.5 rounded-full bg-white/20 text-[10px] font-bold uppercase tracking-wider">
@@ -3558,9 +3667,17 @@ export default function App() {
                                 ? `Bugünkü Öğle Yemeği: ${mealStatus.todayCount} / ${mealStatus.maxMealsPerDay} (${mealStatus.remaining > 0 ? 'Hazır' : 'Kullanıldı'})`
                                 : `Today's Lunch: ${mealStatus.todayCount} / ${mealStatus.maxMealsPerDay} (${mealStatus.remaining > 0 ? 'Ready' : 'Used'})`}
                             </span>
-                            <div className="p-3 bg-white rounded-2xl border-2 border-stone-100 shadow-inner">
+                            <button
+                              type="button"
+                              onClick={() => setLunchQrFullOpen(true)}
+                              className="group p-3 bg-white rounded-2xl border-2 border-stone-200 hover:border-koha-500 shadow-inner cursor-pointer transition flex flex-col items-center gap-2"
+                              aria-label={isTr ? 'Yemek QR kodunu tam ekran aç' : 'Open Lunch QR fullscreen'}
+                            >
                               <canvas ref={qrCanvasRef} />
-                            </div>
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-900 text-white text-[10px] font-bold group-hover:bg-koha-600 transition">
+                                {isTr ? 'Tam ekran için QR’a dokunun' : 'Tap QR for fullscreen'}
+                              </span>
+                            </button>
                             <p className="text-[11px] text-slate-500 max-w-xs leading-snug">
                               {isTr
                                 ? 'Bu QR kod yalnızca öğle yemeği check-in sırasında okutulur (kişisel veri içermez).'
@@ -3583,7 +3700,7 @@ export default function App() {
 
                       <form
                         onSubmit={(e) => void handleSaveBadge(e)}
-                        className={`${badge ? 'lg:col-span-7' : 'lg:col-span-12 max-w-xl mx-auto w-full'} bg-white rounded-3xl border border-stone-200 p-5 md:p-6 space-y-4 shadow-sm`}
+                        className={`${cardSubTab === 'profile' ? '' : 'hidden'} lg:col-span-8 lg:col-start-3 max-w-xl mx-auto w-full bg-white rounded-3xl border border-stone-200 p-5 md:p-6 space-y-4 shadow-sm`}
                       >
                         <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">
                           {t(lang, 'editBadge')}
@@ -3650,8 +3767,8 @@ export default function App() {
                           </button>
                         )}
                       </form>
-                      {authUser && badge && (
-                        <div className="lg:col-span-12 order-first">
+                      {authUser && badge && cardSubTab === 'vcard' && (
+                        <div className="lg:col-span-12">
                           <VCardSection
                             user={authUser}
                             badge={badge}
@@ -3661,6 +3778,7 @@ export default function App() {
                           />
                         </div>
                       )}
+                      </div>
                     </div>
                   )
                 ) : !isAdmin ? (
@@ -5801,6 +5919,52 @@ export default function App() {
           hasCheckIn={myCheckins.some((c) => c.checkinType === 'check-in')}
           onClose={() => setCertificateOpen(false)}
         />
+      )}
+
+      {lunchQrFullOpen && badge && (
+        <div
+          onClick={() => setLunchQrFullOpen(false)}
+          className="fixed inset-0 z-[95] flex flex-col items-center justify-between p-3 py-4 text-center"
+          style={{ backgroundColor: '#ffffff', color: '#0f172a' }}
+        >
+          <div className="w-full flex items-center justify-between gap-2 px-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+            <div className="text-left min-w-0">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-koha-600">
+                {isTr ? 'Öğle Yemeği QR Kartı' : 'Daily Lunch QR Pass'}
+              </p>
+              <h3 className="text-sm font-extrabold text-slate-900 truncate">{badge.name}</h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => setLunchQrFullOpen(false)}
+              className="p-2.5 rounded-2xl bg-stone-100 hover:bg-stone-200 text-slate-800 shadow-sm shrink-0"
+              aria-label={isTr ? 'Kapat' : 'Close'}
+            >
+              <X className="w-6 h-6" />
+            </button>
+          </div>
+
+          <div
+            className="flex-1 flex items-center justify-center w-full"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <canvas
+              ref={lunchQrFullCanvasRef}
+              className="w-[min(94vw,74dvh)] h-[min(94vw,74dvh)] object-contain"
+              style={{ imageRendering: 'pixelated' }}
+            />
+          </div>
+
+          <div className="w-full flex flex-col items-center gap-2 shrink-0 px-1" onClick={(e) => e.stopPropagation()}>
+            <p className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold">
+              <Sun className="w-3.5 h-3.5 shrink-0" />
+              {isTr
+                ? 'Ekran açık tutuldu — hızlı okuma için parlaklığı en yükseğe alın.'
+                : 'Screen kept awake — set brightness to max for fast scanning.'}
+            </p>
+            <p className="text-xs font-mono font-bold text-slate-700">{badge.regId}</p>
+          </div>
+        </div>
       )}
 
       {kvkkModalTab && (

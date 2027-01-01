@@ -249,8 +249,8 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
     if (!fullscreenOpen) return;
     if (fullCanvasRef.current) {
       QRCode.toCanvas(fullCanvasRef.current, vcardText, {
-        width: 380,
-        margin: 3,
+        width: 720,
+        margin: 1,
         errorCorrectionLevel: 'M',
         color: { dark: '#000000', light: '#ffffff' },
       }).catch(() => {});
@@ -718,64 +718,63 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
         </div>
       </form>
 
-      {/* FULLSCREEN PURE-WHITE QR MODAL */}
+      {/* FULLSCREEN EDGE-TO-EDGE PURE-WHITE QR MODAL */}
       {fullscreenOpen && (
         <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setFullscreenOpen(false);
-          }}
-          className="fixed inset-0 z-[95] flex flex-col items-center justify-center p-6 text-center"
+          onClick={() => setFullscreenOpen(false)}
+          className="fixed inset-0 z-[95] flex flex-col items-center justify-between p-3 py-4 text-center"
           style={{ backgroundColor: '#ffffff', color: '#0f172a' }}
         >
-          <button
-            type="button"
-            onClick={() => setFullscreenOpen(false)}
-            className="absolute top-5 right-5 p-3 rounded-2xl bg-stone-100 hover:bg-stone-200 text-slate-800 shadow-sm"
-            aria-label={isTr ? 'Kapat' : 'Close'}
+          <div className="w-full flex items-center justify-between gap-2 px-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+            <div className="text-left min-w-0">
+              <h3 className="text-sm font-extrabold text-slate-900 truncate">{badge.name}</h3>
+              {effectiveOrg && <p className="text-[11px] font-semibold text-slate-600 truncate">{effectiveOrg}</p>}
+            </div>
+            <button
+              type="button"
+              onClick={() => setFullscreenOpen(false)}
+              className="p-2.5 rounded-2xl bg-stone-100 hover:bg-stone-200 text-slate-800 shadow-sm shrink-0"
+              aria-label={isTr ? 'Kapat' : 'Close'}
+            >
+              <X className="w-6 h-6" />
+            </button>
+          </div>
+
+          <div
+            className="flex-1 flex items-center justify-center w-full"
+            onClick={(e) => e.stopPropagation()}
           >
-            <X className="w-6 h-6" />
-          </button>
-
-          <div className="space-y-4 max-w-md w-full flex flex-col items-center">
-            <img
-              src="/kohacon27-header-logo.png"
-              alt="KohaCon27 İstanbul"
-              className="h-10 w-auto object-contain"
+            <canvas
+              ref={fullCanvasRef}
+              className="w-[min(94vw,74dvh)] h-[min(94vw,74dvh)] object-contain"
+              style={{ imageRendering: 'pixelated' }}
             />
-            <div>
-              <h3 className="text-xl font-extrabold text-slate-900">{badge.name}</h3>
-              {effectiveOrg && <p className="text-sm font-semibold text-slate-600">{effectiveOrg}</p>}
-              {data.title.trim() && <p className="text-xs text-slate-500">{data.title.trim()}</p>}
-            </div>
+          </div>
 
-            <div className="p-3 rounded-3xl bg-white border-2 border-slate-200 shadow-md">
-              <canvas
-                ref={fullCanvasRef}
-                className="w-[min(80vw,52dvh)] h-[min(80vw,52dvh)] max-w-[360px] max-h-[360px]"
-              />
-            </div>
-
-            <p className="text-xs font-bold text-slate-700">
-              {isTr
-                ? 'Kamerayla okutunca “Yeni Kişi Oluştur” seçeneği açılır.'
-                : 'Scan with camera to open “Create New Contact”.'}
-            </p>
-
+          <div className="w-full flex flex-col items-center gap-2 shrink-0 px-1" onClick={(e) => e.stopPropagation()}>
             <p className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold">
               <Sun className="w-3.5 h-3.5 shrink-0" />
               {isTr
-                ? 'Ekran açık tutuldu — daha hızlı okutma için parlaklığı en yükseğe alın.'
-                : 'Screen kept awake — turn brightness up for fastest scanning.'}
+                ? 'Ekran açık tutuldu — hızlı okuma için parlaklığı en yükseğe alın.'
+                : 'Screen kept awake — set brightness to max for fast scanning.'}
             </p>
-
-            <button
-              type="button"
-              onClick={() => void handleShareWhatsApp()}
-              className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm"
-            >
-              <Share2 className="w-4 h-4" />
-              {isTr ? 'WhatsApp’ta Paylaş' : 'Share on WhatsApp'}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleShareWhatsApp()}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm"
+              >
+                <Share2 className="w-4 h-4" />
+                {isTr ? 'WhatsApp’ta Paylaş' : 'Share on WhatsApp'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setFullscreenOpen(false)}
+                className="px-4 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-800 text-xs font-bold"
+              >
+                {isTr ? 'Kapat' : 'Close'}
+              </button>
+            </div>
           </div>
         </div>
       )}
