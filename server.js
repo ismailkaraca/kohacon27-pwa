@@ -2033,6 +2033,57 @@ app.get('/api/public/weather', async (_req, res) => {
 });
 
 // ---------------------------
+// Public Certificate Verification (No Login Required; minimal non-contact fields only)
+// ---------------------------
+app.get('/api/public/verify-certificate/:regId', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const code = String(req.params.regId || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9-]/g, '')
+    .slice(0, 40);
+  if (!code || code.length < 4) {
+    return res.status(400).json({ valid: false, error: 'Invalid verification code.' });
+  }
+  try {
+    const badgeSnap = await db.collection('badges').where('regId', '==', code).limit(1).get();
+    if (badgeSnap.empty) {
+      return res.status(404).json({ valid: false, regId: code, error: 'Certificate not found.' });
+    }
+    const b = badgeSnap.docs[0].data() || {};
+    let checkedIn = false;
+    try {
+      const checkSnap = await db
+        .collection('checkins')
+        .where('regId', '==', code)
+        .where('checkinType', '==', 'check-in')
+        .limit(1)
+        .get();
+      checkedIn = !checkSnap.empty;
+    } catch {
+      checkedIn = false;
+    }
+    return res.json({
+      valid: true,
+      regId: String(b.regId || code),
+      name: String(b.name || ''),
+      org: String(b.org || ''),
+      country: String(b.country || ''),
+      badgeCategory: String(b.badgeCategory || 'Attendee'),
+      checkedIn,
+      event: 'KohaCon27 İstanbul',
+      datesTr: '23–27 Ağustos 2027',
+      datesEn: '23–27 August 2027',
+      venueTr: 'Rami Kütüphanesi, İstanbul',
+      venueEn: 'Rami Library, İstanbul',
+    });
+  } catch (err) {
+    console.error('Certificate verification error:', err);
+    return res.status(503).json({ valid: false, error: 'Verification service temporarily unavailable.' });
+  }
+});
+
+// ---------------------------
 // KVKK (Law No. 6698) Explicit Consent & Right to Erasure
 // ---------------------------
 const KVKK_POLICY_VERSION = '2027-v1';

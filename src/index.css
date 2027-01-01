@@ -117,16 +117,38 @@ html.dark body { background-color: #0b1120; color: #e2e8f0; }
 .dark .map-zone.active-zone text { fill: #fecaca; }
 .dark svg .map-label { fill: #cbd5e1; }
 
+@page {
+  size: A4 landscape;
+  margin: 0;
+}
+
 @media print {
+  html, body {
+    width: 297mm;
+    height: 210mm;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
   body * { visibility: hidden; }
-  #kc27-certificate-print, #kc27-certificate-print * { visibility: visible; }
+  #kc27-certificate-print, #kc27-certificate-print * {
+    visibility: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
   #kc27-certificate-print {
-    position: fixed;
-    inset: 0;
-    margin: 0;
-    width: 100%;
-    height: auto;
-    border-radius: 0;
-    box-shadow: none;
+    position: fixed !important;
+    inset: 0 !important;
+    margin: 0 !important;
+    width: 297mm !important;
+    height: 210mm !important;
+    max-width: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    page-break-after: avoid;
+    page-break-inside: avoid;
   }
 }

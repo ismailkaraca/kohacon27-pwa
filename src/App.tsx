@@ -104,6 +104,7 @@ import { VCardSection } from './components/VCardSection';
 import { CertificateModal } from './components/CertificateModal';
 import { KvkkModal } from './components/KvkkModal';
 import { KioskView } from './components/KioskView';
+import { VerifyCertificateView } from './components/VerifyCertificateView';
 import MeniscusTabBar, { type MeniscusItem } from './components/ui/meniscus-liquid-tab-bar';
 import { PhotoWallSection, SponsorsSection } from './components/CommunityExtras';
 import { downloadSessionsIcs, getGoogleCalendarUrl } from './utils/calendar';
@@ -346,6 +347,18 @@ export default function App() {
       return false;
     }
   });
+  const [verifyRouteCode, setVerifyRouteCode] = useState<string | null>(() => {
+    try {
+      const p = window.location.pathname.replace(/\/+$/, '');
+      const sp = new URLSearchParams(window.location.search);
+      if (p === '/verify') return sp.get('code') || '';
+      if (p.startsWith('/verify/')) return decodeURIComponent(p.slice('/verify/'.length));
+      if (sp.has('verify')) return sp.get('code') || sp.get('verify') || '';
+      return null;
+    } catch {
+      return null;
+    }
+  });
   const [certificateOpen, setCertificateOpen] = useState<boolean>(false);
   const [kvkkModalTab, setKvkkModalTab] = useState<'notice' | 'consent' | null>(null);
   const [sessionRatings, setSessionRatings] = useState<Record<string, SessionRatingSummary>>({});
@@ -455,8 +468,10 @@ export default function App() {
     try {
       const p = window.location.pathname.replace(/\/+$/, '');
       const isKioskUrl = p === '/kiosk' || new URLSearchParams(window.location.search).get('kiosk') === '1';
+      const isVerifyUrl = p === '/verify' || p.startsWith('/verify/') || new URLSearchParams(window.location.search).has('verify');
       if (
         !isKioskUrl &&
+        !isVerifyUrl &&
         !detectStandalone() &&
         sessionStorage.getItem('kc27_install_prompted') !== '1'
       ) {
@@ -4348,6 +4363,22 @@ export default function App() {
             <ShieldCheck className="w-3.5 h-3.5 text-koha-600" />
             {isTr ? 'KVKK Aydınlatma & Açık Rıza' : 'KVKK Privacy & Consent'}
           </button>
+          <span>•</span>
+          <button
+            type="button"
+            onClick={() => {
+              setVerifyRouteCode('');
+              try {
+                window.history.replaceState(null, '', '/verify');
+              } catch {
+                // ignore history errors
+              }
+            }}
+            className="inline-flex items-center gap-1 font-semibold text-slate-600 hover:text-koha-600 transition"
+          >
+            <Award className="w-3.5 h-3.5 text-koha-600" />
+            {isTr ? 'Sertifika Doğrula' : 'Verify Certificate'}
+          </button>
         </footer>
       )}
 
@@ -5647,6 +5678,24 @@ export default function App() {
             }
           }}
         />
+      )}
+
+      {verifyRouteCode !== null && (
+        <div className="fixed inset-0 z-[92] overflow-y-auto bg-rami-bg">
+          <VerifyCertificateView
+            initialCode={verifyRouteCode}
+            onBack={() => {
+              setVerifyRouteCode(null);
+              try {
+                if (window.location.pathname.startsWith('/verify')) {
+                  window.history.replaceState(null, '', '/');
+                }
+              } catch {
+                // ignore history errors
+              }
+            }}
+          />
+        </div>
       )}
 
       {certificateOpen && badge && (
