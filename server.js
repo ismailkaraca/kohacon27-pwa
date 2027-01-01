@@ -2146,6 +2146,165 @@ app.post('/api/admin/photos/moderate', async (req, res) => {
 });
 
 // ---------------------------
+// Daily Meal / Lunch Check-In Limits (Default: 1 per day, Europe/Istanbul)
+// ---------------------------
+let mealSettingsCache = null;
+let mealSettingsCachedAt = 0;
+
+function getIstanbulDateKey() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Istanbul',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+function getIstanbulTimeLabel() {
+  return new Intl.DateTimeFormat('tr-TR', {
+    timeZone: 'Europe/Istanbul',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date());
+}
+
+async function getMealSettings() {
+  const now = Date.now();
+  if (mealSettingsCache && now - mealSettingsCachedAt < 30_000) return mealSettingsCache;
+  try {
+    const snap = await db.collection('_server_config').doc('meal_checkin').get();
+    const d = snap.exists ? snap.data() || {} : {};
+    const raw = Number(d.maxMealsPerDay);
+    const maxMealsPerDay = Number.isFinite(raw) ? Math.max(1, Math.min(10, Math.round(raw))) : 1;
+    mealSettingsCache = { maxMealsPerDay };
+    mealSettingsCachedAt = now;
+    return mealSettingsCache;
+  } catch {
+    return { maxMealsPerDay: 1 };
+  }
+}
+
+app.get('/api/public/meal-settings', async (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const settings = await getMealSettings();
+  return res.json({ ...settings, mealDate: getIstanbulDateKey() });
+});
+
+app.get('/api/badge/meal-status', async (req, res) => {
+  const user = await verifyUserRequest(req, res);
+  if (!user) return;
+  res.set('Cache-Control', 'no-store');
+  try {
+    const [settings, badgeSnap] = await Promise.all([
+      getMealSettings(),
+      db.collection('badges').doc(user.uid).get(),
+    ]);
+    const mealDate = getIstanbulDateKey();
+    const regId = badgeSnap.exists ? String(badgeSnap.data()?.regId || '') : '';
+    let todayCount = 0;
+    if (regId) {
+      const snap = await db.collection('checkins').where('regId', '==', regId).get();
+      todayCount = snap.docs.filter((d) => {
+        const data = d.data() || {};
+        return data.mealDate === mealDate && data.checkinType === 'check-in';
+      }).length;
+    }
+    return res.json({
+      mealDate,
+      todayCount,
+      maxMealsPerDay: settings.maxMealsPerDay,
+      remaining: Math.max(0, settings.maxMealsPerDay - todayCount),
+    });
+  } catch (err) {
+    console.error('Meal status error:', err);
+    return res.status(503).json({ error: 'Unable to load meal status.' });
+  }
+});
+
+app.post('/api/admin/meal-settings', async (req, res) => {
+  const adminUser = await verifyAdminRequest(req, res);
+  if (!adminUser) return;
+  const raw = Number(req.body?.maxMealsPerDay);
+  const maxMealsPerDay = Number.isFinite(raw) ? Math.max(1, Math.min(10, Math.round(raw))) : 1;
+  try {
+    await db.collection('_server_config').doc('meal_checkin').set({
+      maxMealsPerDay,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    mealSettingsCache = { maxMealsPerDay };
+    mealSettingsCachedAt = Date.now();
+    return res.json({ ok: true, maxMealsPerDay });
+  } catch (err) {
+    console.error('Meal settings save error:', err);
+    return res.status(503).json({ error: 'Unable to save meal settings.' });
+  }
+});
+
+app.post('/api/admin/meal-checkin', async (req, res) => {
+  const adminUser = await verifyAdminRequest(req, res);
+  if (!adminUser) return;
+  const regId = String(req.body?.regId || '').trim().toUpperCase();
+  if (!regId) return res.status(400).json({ error: 'Valid regId required.' });
+  try {
+    const [settings, badgeSnap] = await Promise.all([
+      getMealSettings(),
+      db.collection('badges').where('regId', '==', regId).limit(1).get(),
+    ]);
+    if (badgeSnap.empty) {
+      return res.status(404).json({ error: 'Attendee badge not found.' });
+    }
+    const badgeDoc = badgeSnap.docs[0];
+    const badge = badgeDoc.data() || {};
+    const mealDate = getIstanbulDateKey();
+    const existingSnap = await db.collection('checkins').where('regId', '==', regId).get();
+    const todayCount = existingSnap.docs.filter((d) => {
+      const data = d.data() || {};
+      return data.mealDate === mealDate && data.checkinType === 'check-in';
+    }).length;
+
+    if (todayCount >= settings.maxMealsPerDay) {
+      return res.status(409).json({
+        error: `Daily meal limit reached (${todayCount}/${settings.maxMealsPerDay}).`,
+        mealDate,
+        todayCount,
+        maxMealsPerDay: settings.maxMealsPerDay,
+        remaining: 0,
+      });
+    }
+
+    const timeLabel = getIstanbulTimeLabel();
+    const docId = `${regId}_meal_${mealDate}_${todayCount + 1}`;
+    await db.collection('checkins').doc(docId).set({
+      regId,
+      attendeeUid: badgeDoc.id,
+      attendeeName: String(badge.name || regId),
+      attendeeOrg: String(badge.org || ''),
+      checkinType: 'check-in',
+      mealDate,
+      mealNumber: todayCount + 1,
+      timeLabel,
+      staffEmail: String(adminUser.email || ''),
+      timestamp: FieldValue.serverTimestamp(),
+    });
+    invalidateOverviewCache();
+    const newCount = todayCount + 1;
+    return res.json({
+      ok: true,
+      regId,
+      attendeeName: String(badge.name || regId),
+      mealDate,
+      todayCount: newCount,
+      maxMealsPerDay: settings.maxMealsPerDay,
+      remaining: Math.max(0, settings.maxMealsPerDay - newCount),
+      timeLabel,
+    });
+  } catch (err) {
+    console.error('Meal checkin error:', err);
+    return res.status(503).json({ error: 'Unable to record meal check-in.' });
+  }
+});
+
+// ---------------------------
 // Live Weather for Rami Library, İstanbul (Open-Meteo, 10-min cache)
 // ---------------------------
 let weatherCache = null;

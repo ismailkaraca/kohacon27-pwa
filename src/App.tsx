@@ -361,6 +361,11 @@ export default function App() {
   });
   const [certificateOpen, setCertificateOpen] = useState<boolean>(false);
   const [kvkkModalTab, setKvkkModalTab] = useState<'notice' | 'consent' | null>(null);
+  const [mealStatus, setMealStatus] = useState<{ todayCount: number; maxMealsPerDay: number; remaining: number }>({
+    todayCount: 0,
+    maxMealsPerDay: 1,
+    remaining: 1,
+  });
   const [sessionRatings, setSessionRatings] = useState<Record<string, SessionRatingSummary>>({});
   const [rateScore, setRateScore] = useState<number>(5);
   const [rateComment, setRateComment] = useState<string>('');
@@ -914,6 +919,29 @@ export default function App() {
     return () => unsub();
   }, [authUser, isAdmin, activeTab]);
 
+  useEffect(() => {
+    if (!authUser || activeTab !== 'qr') return;
+    let active = true;
+    authUser
+      .getIdToken()
+      .then((token) =>
+        fetch('/api/badge/meal-status', { headers: { Authorization: `Bearer ${token}` } })
+      )
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { todayCount?: number; maxMealsPerDay?: number; remaining?: number } | null) => {
+        if (!active || !d) return;
+        setMealStatus({
+          todayCount: Number(d.todayCount || 0),
+          maxMealsPerDay: Number(d.maxMealsPerDay || 1),
+          remaining: Number(d.remaining ?? Math.max(0, Number(d.maxMealsPerDay || 1) - Number(d.todayCount || 0))),
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [authUser, activeTab, checkIns.length]);
+
   // Tab- & session-scoped Live Q&A listeners for non-admin attendees (no global questions download)
   useEffect(() => {
     if (!authUser || isAdmin || activeTab !== 'qa' || !qaSession) return;
@@ -1250,6 +1278,58 @@ export default function App() {
         'warning'
       );
       return;
+    }
+
+    if (mode === 'check-in') {
+      try {
+        const token = await auth.currentUser.getIdToken();
+        const res = await fetch('/api/admin/meal-checkin', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ regId }),
+        });
+        const d = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          attendeeName?: string;
+          todayCount?: number;
+          maxMealsPerDay?: number;
+          remaining?: number;
+          error?: string;
+        };
+        if (res.status === 409) {
+          pushToast(
+            lang === 'tr'
+              ? `Günlük yemek hakkı doldu! (${d.todayCount ?? 1}/${d.maxMealsPerDay ?? 1})`
+              : `Daily lunch limit reached! (${d.todayCount ?? 1}/${d.maxMealsPerDay ?? 1})`,
+            'warning'
+          );
+          return;
+        }
+        if (!res.ok) {
+          pushToast(
+            d.error ||
+              (lang === 'tr' ? 'Yemek check-in kaydedilemedi.' : 'Could not record meal check-in.'),
+            'warning'
+          );
+          return;
+        }
+        pushToast(
+          lang === 'tr'
+            ? `Öğle yemeği onaylandı: ${d.attendeeName || regId} (${d.todayCount}/${d.maxMealsPerDay})`
+            : `Lunch check-in approved: ${d.attendeeName || regId} (${d.todayCount}/${d.maxMealsPerDay})`,
+          'success'
+        );
+        return;
+      } catch {
+        pushToast(
+          lang === 'tr' ? 'Sunucuya ulaşılamadı.' : 'Could not reach server.',
+          'warning'
+        );
+        return;
+      }
     }
 
     const duplicate = checkIns.find(
@@ -3450,7 +3530,7 @@ export default function App() {
                           <div className="bg-gradient-to-br from-koha-700 via-koha-600 to-bosphorus-700 p-5 text-white flex items-start justify-between gap-2">
                             <div>
                               <span className="inline-block px-2.5 py-0.5 rounded-full bg-white/20 text-[10px] font-bold uppercase tracking-wider">
-                                KOHACON27 • {badge.badgeCategory}
+                                {isTr ? 'Öğle Yemeği QR Kartı' : 'Daily Lunch QR Pass'} • {badge.badgeCategory}
                               </span>
                               <h3 className="text-lg font-extrabold mt-2 leading-tight">
                                 {badge.name}
@@ -3466,32 +3546,36 @@ export default function App() {
                             </div>
                           </div>
                           <div className="p-6 flex flex-col items-center text-center space-y-3">
+                            <span
+                              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold border ${
+                                mealStatus.remaining > 0
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : 'bg-amber-50 text-amber-800 border-amber-200'
+                              }`}
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              {isTr
+                                ? `Bugünkü Öğle Yemeği: ${mealStatus.todayCount} / ${mealStatus.maxMealsPerDay} (${mealStatus.remaining > 0 ? 'Hazır' : 'Kullanıldı'})`
+                                : `Today's Lunch: ${mealStatus.todayCount} / ${mealStatus.maxMealsPerDay} (${mealStatus.remaining > 0 ? 'Ready' : 'Used'})`}
+                            </span>
                             <div className="p-3 bg-white rounded-2xl border-2 border-stone-100 shadow-inner">
                               <canvas ref={qrCanvasRef} />
                             </div>
+                            <p className="text-[11px] text-slate-500 max-w-xs leading-snug">
+                              {isTr
+                                ? 'Bu QR kod yalnızca öğle yemeği check-in sırasında okutulur (kişisel veri içermez).'
+                                : 'Used strictly for daily lunch check-in (contains no personal data).'}
+                            </p>
                             <div className="flex flex-wrap justify-center gap-1.5">
-                              {myCheckins.length === 0 ? (
-                                <span className="text-[11px] text-slate-500">
-                                  {t(lang, 'notCheckedInYet')}
+                              {myCheckins.slice(0, 5).map((c) => (
+                                <span
+                                  key={c.id}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-koha-50 text-koha-700"
+                                >
+                                  <CheckCircle2 className="w-3 h-3" />
+                                  {c.timeLabel}
                                 </span>
-                              ) : (
-                                myCheckins.map((c) => (
-                                  <span
-                                    key={c.id}
-                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold ${
-                                      c.checkinType === 'kit'
-                                        ? 'bg-bosphorus-50 text-bosphorus-700'
-                                        : 'bg-koha-50 text-koha-700'
-                                    }`}
-                                  >
-                                    <CheckCircle2 className="w-3 h-3" />
-                                    {c.checkinType === 'kit'
-                                      ? t(lang, 'kitReceivedBadge')
-                                      : t(lang, 'checkedInBadge')}{' '}
-                                    • {c.timeLabel}
-                                  </span>
-                                ))
-                              )}
+                              ))}
                             </div>
                           </div>
                         </div>
@@ -3567,7 +3651,7 @@ export default function App() {
                         )}
                       </form>
                       {authUser && badge && (
-                        <div className="lg:col-span-12">
+                        <div className="lg:col-span-12 order-first">
                           <VCardSection
                             user={authUser}
                             badge={badge}
@@ -4095,38 +4179,41 @@ export default function App() {
                 </div>
 
                 <SponsorsSection lang={lang} />
-
-                <PhotoWallSection
-                  lang={lang}
-                  authUser={authUser}
-                  authorNameDefault={badge?.name || authUser?.displayName || ''}
-                  ensureSignedIn={() => ensureSignedIn()}
-                  onNotify={pushToast}
-                />
               </section>
             )}
 
-            {/* MODULE 5: LIVE Q&A */}
+            {/* MODULE 5: LIVE Q&A & PHOTO WALL */}
             {activeTab === 'qa' && (
               <section className="space-y-4">
-                <div className="flex items-start justify-between gap-2">
+                <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <h2 className="text-lg md:text-2xl font-extrabold text-slate-900">{t(lang, 'qaTitle')}</h2>
                     <p className="text-xs text-slate-500">{t(lang, 'qaDesc')}</p>
                   </div>
-                  {isAdmin && (
+                  <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
-                      onClick={() => setQaModMode((v) => !v)}
-                      className={`shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition ${
-                        qaModMode
-                          ? 'bg-amber-500 text-white border-amber-500 shadow-sm'
-                          : 'bg-white text-slate-600 border-stone-200 hover:bg-stone-50'
-                      }`}
+                      onClick={() =>
+                        document.getElementById('photo-wall')?.scrollIntoView({ behavior: 'smooth' })
+                      }
+                      className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-koha-50 text-koha-700 border border-koha-200 hover:bg-koha-100 transition"
                     >
-                      <ShieldCheck className="w-3.5 h-3.5" /> {t(lang, 'modMode')}
+                      <span>{isTr ? '📸 Fotoğraf Duvarı' : '📸 Photo Wall'}</span>
                     </button>
-                  )}
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => setQaModMode((v) => !v)}
+                        className={`shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition ${
+                          qaModMode
+                            ? 'bg-amber-500 text-white border-amber-500 shadow-sm'
+                            : 'bg-white text-slate-600 border-stone-200 hover:bg-stone-50'
+                        }`}
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5" /> {t(lang, 'modMode')}
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {qaModMode && isAdmin && (
@@ -4322,6 +4409,15 @@ export default function App() {
                   )}
                 </div>
                 </div>
+                </div>
+                <div id="photo-wall" className="pt-4 border-t border-stone-200">
+                  <PhotoWallSection
+                    lang={lang}
+                    authUser={authUser}
+                    authorNameDefault={badge?.name || authUser?.displayName || ''}
+                    ensureSignedIn={() => ensureSignedIn()}
+                    onNotify={pushToast}
+                  />
                 </div>
               </section>
             )}

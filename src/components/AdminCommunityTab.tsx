@@ -20,6 +20,8 @@ export const AdminCommunityTab: React.FC<AdminCommunityTabProps> = ({
   const [maxVotesPerUser, setMaxVotesPerUser] = useState<number>(6);
   const [driveFolderUrl, setDriveFolderUrl] = useState<string>('');
   const [savingSettings, setSavingSettings] = useState(false);
+  const [maxMealsPerDay, setMaxMealsPerDay] = useState<number>(1);
+  const [savingMeal, setSavingMeal] = useState(false);
   const [editingId, setEditingId] = useState<string>('');
   const [name, setName] = useState('');
   const [tier, setTier] = useState<SponsorItem['tier']>('gold');
@@ -33,6 +35,12 @@ export const AdminCommunityTab: React.FC<AdminCommunityTabProps> = ({
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { sponsors?: SponsorItem[] } | null) => {
         if (d?.sponsors) setSponsors(d.sponsors);
+      })
+      .catch(() => {});
+    fetch('/api/public/meal-settings')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { maxMealsPerDay?: number } | null) => {
+        if (typeof d?.maxMealsPerDay === 'number') setMaxMealsPerDay(d.maxMealsPerDay);
       })
       .catch(() => {});
     try {
@@ -157,6 +165,32 @@ export const AdminCommunityTab: React.FC<AdminCommunityTabProps> = ({
     }
   };
 
+  const handleSaveMealSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingMeal(true);
+    try {
+      const token = await getToken();
+      const res = await fetch('/api/admin/meal-settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          maxMealsPerDay: Math.max(1, Math.min(10, Number(maxMealsPerDay) || 1)),
+        }),
+      });
+      if (!res.ok) throw new Error('meal_settings_failed');
+      onNotify(
+        isTr
+          ? `Günlük öğle yemeği check-in limiti ${maxMealsPerDay} olarak kaydedildi.`
+          : `Daily lunch check-in limit saved (${maxMealsPerDay}).`,
+        'success'
+      );
+    } catch {
+      onNotify(isTr ? 'Yemek limiti kaydedilemedi.' : 'Could not save meal limit.', 'warning');
+    } finally {
+      setSavingMeal(false);
+    }
+  };
+
   const handleDownloadPhoto = (ph: PhotoWallItem) => {
     const a = document.createElement('a');
     a.href = ph.imageData;
@@ -171,6 +205,46 @@ export const AdminCommunityTab: React.FC<AdminCommunityTabProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* DAILY LUNCH / MEAL CHECK-IN LIMIT */}
+      <form
+        onSubmit={(e) => void handleSaveMealSettings(e)}
+        className="bg-white rounded-2xl border border-stone-200 p-4 shadow-sm flex flex-col sm:flex-row sm:items-end justify-between gap-3"
+      >
+        <div className="space-y-1">
+          <h3 className="text-sm font-extrabold text-slate-900">
+            {isTr ? 'Öğle Yemeği QR Check-In Limiti' : 'Daily Lunch QR Check-In Limit'}
+          </h3>
+          <p className="text-[11px] text-slate-500">
+            {isTr
+              ? 'Katılımcı QR kartı yalnızca günlük öğle yemeği takibi için kullanılır. Varsayılan: günde 1 kez (İstanbul saati).'
+              : 'Attendee QR pass is used for daily lunch check-in tracking. Default: 1 per day (Istanbul time).'}
+          </p>
+        </div>
+        <div className="flex items-end gap-2 shrink-0">
+          <div>
+            <label className="block text-[10px] font-bold text-slate-600 mb-1">
+              {isTr ? 'Günlük Hak' : 'Max / Day'}
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={10}
+              value={maxMealsPerDay}
+              onChange={(e) => setMaxMealsPerDay(Math.max(1, Math.min(10, Number(e.target.value) || 1)))}
+              className="w-20 px-3 py-2 rounded-xl border border-stone-200 text-xs font-extrabold text-center"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={savingMeal}
+            className="px-4 py-2 rounded-xl bg-koha-600 hover:bg-koha-700 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5"
+          >
+            <Save className="w-3.5 h-3.5" />
+            {savingMeal ? (isTr ? 'Kaydediliyor...' : 'Saving...') : isTr ? 'Kaydet' : 'Save'}
+          </button>
+        </div>
+      </form>
+
       {/* SPONSORS */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
         <form
