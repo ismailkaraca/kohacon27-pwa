@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { Award, Camera, ExternalLink, ImagePlus, X } from 'lucide-react';
+import { Award, Camera, ExternalLink, Heart, ImagePlus, Trophy, X } from 'lucide-react';
 import type { Lang } from '../types';
 
 export interface SponsorItem {
@@ -19,6 +19,7 @@ export interface PhotoWallItem {
   caption: string;
   imageData: string;
   approved?: boolean;
+  voteCount?: number;
   createdAt?: number | null;
 }
 
@@ -155,24 +156,105 @@ export const PhotoWallSection: React.FC<PhotoWallProps> = ({
 }) => {
   const isTr = lang === 'tr';
   const [photos, setPhotos] = useState<PhotoWallItem[]>([]);
+  const [maxVotes, setMaxVotes] = useState<number>(6);
+  const [driveFolderUrl, setDriveFolderUrl] = useState<string>('');
+  const [myVotedIds, setMyVotedIds] = useState<string[]>([]);
+  const [sortBy, setSortBy] = useState<'votes' | 'newest'>('votes');
+  const [votingId, setVotingId] = useState<string>('');
   const [uploadOpen, setUploadOpen] = useState(false);
   const [previewImg, setPreviewImg] = useState<PhotoWallItem | null>(null);
   const [caption, setCaption] = useState('');
   const [imageData, setImageData] = useState('');
+  const [kvkkConsent, setKvkkConsent] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const loadPhotos = () => {
-    fetch('/api/public/photos')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { photos?: PhotoWallItem[] } | null) => {
-        if (d?.photos) setPhotos(d.photos);
-      })
-      .catch(() => {});
+  const loadPhotos = async () => {
+    try {
+      const headers: Record<string, string> = {};
+      if (authUser) {
+        const token = await authUser.getIdToken();
+        headers.Authorization = `Bearer ${token}`;
+      }
+      const r = await fetch('/api/public/photos', { headers });
+      if (!r.ok) return;
+      const d = (await r.json()) as {
+        photos?: PhotoWallItem[];
+        maxVotesPerUser?: number;
+        driveFolderUrl?: string;
+        myVotedIds?: string[];
+      };
+      if (d?.photos) setPhotos(d.photos);
+      if (typeof d?.maxVotesPerUser === 'number') setMaxVotes(d.maxVotesPerUser);
+      if (typeof d?.driveFolderUrl === 'string') setDriveFolderUrl(d.driveFolderUrl);
+      if (Array.isArray(d?.myVotedIds)) setMyVotedIds(d.myVotedIds);
+    } catch {
+      // ignore
+    }
   };
 
   useEffect(() => {
-    loadPhotos();
-  }, []);
+    void loadPhotos();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authUser]);
+
+  const handleVote = async (photoId: string) => {
+    if (votingId) return;
+    const user = authUser || (await ensureSignedIn());
+    if (!user) return;
+    setVotingId(photoId);
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch('/api/photos/vote', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ photoId }),
+      });
+      const d = (await res.json().catch(() => ({}))) as {
+        voted?: boolean;
+        voteCount?: number;
+        myVotedIds?: string[];
+        maxVotesPerUser?: number;
+        error?: string;
+      };
+      if (res.status === 409) {
+        onNotify(
+          isTr
+            ? `En fazla ${d.maxVotesPerUser ?? maxVotes} fotoğraf için oy kullanabilirsiniz. Başka bir oyu geri alıp değiştirebilirsiniz.`
+            : `You can vote for up to ${d.maxVotesPerUser ?? maxVotes} photos. Remove an existing vote to change it.`,
+          'warning'
+        );
+        return;
+      }
+      if (!res.ok) throw new Error(d.error || 'vote_failed');
+      if (Array.isArray(d.myVotedIds)) setMyVotedIds(d.myVotedIds);
+      if (typeof d.maxVotesPerUser === 'number') setMaxVotes(d.maxVotesPerUser);
+      setPhotos((prev) =>
+        prev.map((p) =>
+          p.id === photoId ? { ...p, voteCount: typeof d.voteCount === 'number' ? d.voteCount : p.voteCount } : p
+        )
+      );
+      onNotify(
+        d.voted
+          ? isTr
+            ? 'Oyunuz kaydedildi!'
+            : 'Vote recorded!'
+          : isTr
+          ? 'Oyunuz geri alındı.'
+          : 'Vote removed.',
+        'success'
+      );
+    } catch {
+      onNotify(
+        isTr ? 'Oy kaydedilemedi.' : 'Could not record vote.',
+        'warning'
+      );
+    } finally {
+      setVotingId('');
+    }
+  };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -191,6 +273,15 @@ export const PhotoWallSection: React.FC<PhotoWallProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!imageData || busy) return;
+    if (!kvkkConsent) {
+      onNotify(
+        isTr
+          ? 'Fotoğraf paylaşmak için lütfen KVKK yayın izni kutusunu işaretleyin.'
+          : 'Please check the KVKK publication consent box before uploading.',
+        'warning'
+      );
+      return;
+    }
     const user = authUser || (await ensureSignedIn());
     if (!user) return;
     setBusy(true);
@@ -210,6 +301,14 @@ export const PhotoWallSection: React.FC<PhotoWallProps> = ({
       });
       const data = (await res.json().catch(() => ({}))) as { approved?: boolean; error?: string };
       if (!res.ok) throw new Error(data.error || 'upload_failed');
+      void fetch('/api/privacy/consent', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ photoWall: true }),
+      }).catch(() => {});
       onNotify(
         data.approved
           ? isTr
@@ -223,7 +322,8 @@ export const PhotoWallSection: React.FC<PhotoWallProps> = ({
       setUploadOpen(false);
       setCaption('');
       setImageData('');
-      if (data.approved) loadPhotos();
+      setKvkkConsent(false);
+      if (data.approved) void loadPhotos();
     } catch {
       onNotify(
         isTr ? 'Fotoğraf yüklenemedi. Daha küçük bir görsel deneyin.' : 'Could not upload photo.',
@@ -234,9 +334,16 @@ export const PhotoWallSection: React.FC<PhotoWallProps> = ({
     }
   };
 
+  const sortedPhotos = [...photos].sort((a, b) =>
+    sortBy === 'votes'
+      ? Number(b.voteCount || 0) - Number(a.voteCount || 0) ||
+        Number(b.createdAt || 0) - Number(a.createdAt || 0)
+      : Number(b.createdAt || 0) - Number(a.createdAt || 0)
+  );
+
   return (
     <div className="pt-4 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
             <Camera className="w-4 h-4 text-koha-600" />
@@ -244,21 +351,68 @@ export const PhotoWallSection: React.FC<PhotoWallProps> = ({
           </h3>
           <p className="text-xs text-slate-500">
             {isTr
-              ? 'Etkinlik anılarınızı paylaşın — onaylanan fotoğraflar tüm katılımcılarla paylaşılır'
-              : 'Share event moments — approved photos appear for all attendees'}
+              ? `Anılarınızı paylaşın ve en sevdiğiniz fotoğraflara oy verin (kişi başı en fazla ${maxVotes} oy)`
+              : `Share event moments and vote for your favorites (up to ${maxVotes} votes per person)`}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setUploadOpen(true)}
-          className="px-3.5 py-2 rounded-xl bg-koha-600 hover:bg-koha-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition"
-        >
-          <ImagePlus className="w-4 h-4" />
-          {isTr ? 'Fotoğraf Paylaş' : 'Share Photo'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold inline-flex items-center gap-1.5">
+            <Heart className="w-3.5 h-3.5 fill-current" />
+            {isTr
+              ? `Oylarınız: ${myVotedIds.length} / ${maxVotes}`
+              : `Votes: ${myVotedIds.length} / ${maxVotes}`}
+          </span>
+          {driveFolderUrl && (
+            <a
+              href={driveFolderUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-800 text-[11px] font-bold inline-flex items-center gap-1 transition"
+            >
+              <ExternalLink className="w-3.5 h-3.5 text-koha-600" />
+              {isTr ? 'Drive Galerisi' : 'Drive Folder'}
+            </a>
+          )}
+          <button
+            type="button"
+            onClick={() => setUploadOpen(true)}
+            className="px-3.5 py-2 rounded-xl bg-koha-600 hover:bg-koha-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition"
+          >
+            <ImagePlus className="w-4 h-4" />
+            {isTr ? 'Fotoğraf Paylaş' : 'Share Photo'}
+          </button>
+        </div>
       </div>
 
-      {photos.length === 0 ? (
+      {photos.length > 1 && (
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setSortBy('votes')}
+            className={`px-3 py-1.5 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 transition ${
+              sortBy === 'votes'
+                ? 'bg-koha-600 text-white shadow-sm'
+                : 'bg-white border border-stone-200 text-slate-600 hover:bg-stone-50'
+            }`}
+          >
+            <Trophy className="w-3.5 h-3.5" />
+            {isTr ? 'En Çok Oy Alanlar' : 'Top Voted'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSortBy('newest')}
+            className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition ${
+              sortBy === 'newest'
+                ? 'bg-koha-600 text-white shadow-sm'
+                : 'bg-white border border-stone-200 text-slate-600 hover:bg-stone-50'
+            }`}
+          >
+            {isTr ? 'En Yeni' : 'Newest'}
+          </button>
+        </div>
+      )}
+
+      {sortedPhotos.length === 0 ? (
         <div className="bg-white rounded-2xl border border-stone-200 p-8 text-center text-xs text-slate-500">
           {isTr
             ? 'Henüz onaylanmış fotoğraf yok. İlk anıyı siz paylaşın!'
@@ -266,30 +420,58 @@ export const PhotoWallSection: React.FC<PhotoWallProps> = ({
         </div>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-          {photos.map((ph) => (
-            <button
-              type="button"
-              key={ph.id}
-              onClick={() => setPreviewImg(ph)}
-              className="group bg-white rounded-2xl border border-stone-200 overflow-hidden shadow-sm text-left hover:border-koha-500 transition"
-            >
-              <div className="aspect-square w-full bg-stone-100 overflow-hidden">
-                <img
-                  src={ph.imageData}
-                  alt={ph.caption || ph.authorName}
-                  className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
-                />
+          {sortedPhotos.map((ph, idx) => {
+            const voted = myVotedIds.includes(ph.id);
+            const isTop3 = sortBy === 'votes' && (ph.voteCount || 0) > 0 && idx < 3;
+            return (
+              <div
+                key={ph.id}
+                className="group bg-white rounded-2xl border border-stone-200 overflow-hidden shadow-sm flex flex-col hover:border-koha-500 transition"
+              >
+                <button
+                  type="button"
+                  onClick={() => setPreviewImg(ph)}
+                  className="relative aspect-square w-full bg-stone-100 overflow-hidden block"
+                >
+                  <img
+                    src={ph.imageData}
+                    alt={ph.caption || ph.authorName}
+                    className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                  />
+                  {isTop3 && (
+                    <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-slate-900/80 text-white text-[10px] font-bold">
+                      {idx === 0 ? '🥇 #1' : idx === 1 ? '🥈 #2' : '🥉 #3'}
+                    </span>
+                  )}
+                </button>
+                <div className="p-2.5 flex-1 flex flex-col justify-between gap-2">
+                  <div className="space-y-0.5">
+                    {ph.caption && (
+                      <p className="text-[11px] font-semibold text-slate-800 line-clamp-1">
+                        {ph.caption}
+                      </p>
+                    )}
+                    <p className="text-[10px] text-slate-500 truncate">{ph.authorName}</p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={votingId === ph.id}
+                    onClick={() => void handleVote(ph.id)}
+                    className={`w-full py-1.5 rounded-xl border text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition ${
+                      voted
+                        ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
+                        : 'bg-rose-50/70 hover:bg-rose-100 text-rose-700 border-rose-200'
+                    }`}
+                  >
+                    <Heart className={`w-3.5 h-3.5 ${voted ? 'fill-current' : ''}`} />
+                    <span>{ph.voteCount ?? 0}</span>
+                    <span>•</span>
+                    <span>{voted ? (isTr ? 'Oy Verildi' : 'Voted') : isTr ? 'Oy Ver' : 'Vote'}</span>
+                  </button>
+                </div>
               </div>
-              <div className="p-2.5 space-y-0.5">
-                {ph.caption && (
-                  <p className="text-[11px] font-semibold text-slate-800 line-clamp-1">
-                    {ph.caption}
-                  </p>
-                )}
-                <p className="text-[10px] text-slate-500 truncate">{ph.authorName}</p>
-              </div>
-            </button>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -302,7 +484,7 @@ export const PhotoWallSection: React.FC<PhotoWallProps> = ({
         >
           <form
             onSubmit={(e) => void handleSubmit(e)}
-            className="bg-white w-full max-w-md rounded-3xl shadow-2xl p-5 space-y-4"
+            className="bg-white w-full max-w-md rounded-3xl shadow-2xl p-5 space-y-4 max-h-[86dvh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <h4 className="text-sm font-extrabold text-slate-900">
@@ -343,6 +525,19 @@ export const PhotoWallSection: React.FC<PhotoWallProps> = ({
               placeholder={isTr ? 'Kısa açıklama (opsiyonel)...' : 'Short caption (optional)...'}
               className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs"
             />
+            <label className="flex items-start gap-2.5 p-3 rounded-xl border border-stone-200 bg-stone-50 text-[11px] text-slate-600 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={kvkkConsent}
+                onChange={(e) => setKvkkConsent(e.target.checked)}
+                className="mt-0.5 w-4 h-4 accent-koha-600 shrink-0"
+              />
+              <span>
+                {isTr
+                  ? 'Yüklediğim fotoğrafın yönetici onayından sonra etkinlik Fotoğraf Duvarı’nda ve oylama galerisinde yayınlanmasına KVKK kapsamında açık rıza veriyorum.'
+                  : 'I explicitly consent to this photo being published in the Conference Photo Wall and voting gallery after organizer approval.'}
+              </span>
+            </label>
             <button
               type="submit"
               disabled={!imageData || busy}

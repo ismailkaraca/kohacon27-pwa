@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Award, Camera, Check, Edit3, Plus, Trash2 } from 'lucide-react';
+import { Award, Camera, Check, Download, Edit3, Heart, Plus, Save, Trash2 } from 'lucide-react';
 import type { Lang } from '../types';
 import type { PhotoWallItem, SponsorItem } from './CommunityExtras';
 
@@ -17,6 +17,9 @@ export const AdminCommunityTab: React.FC<AdminCommunityTabProps> = ({
   const isTr = lang === 'tr';
   const [sponsors, setSponsors] = useState<SponsorItem[]>([]);
   const [photos, setPhotos] = useState<PhotoWallItem[]>([]);
+  const [maxVotesPerUser, setMaxVotesPerUser] = useState<number>(6);
+  const [driveFolderUrl, setDriveFolderUrl] = useState<string>('');
+  const [savingSettings, setSavingSettings] = useState(false);
   const [editingId, setEditingId] = useState<string>('');
   const [name, setName] = useState('');
   const [tier, setTier] = useState<SponsorItem['tier']>('gold');
@@ -38,8 +41,17 @@ export const AdminCommunityTab: React.FC<AdminCommunityTabProps> = ({
         headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
-        const d = (await res.json()) as { photos?: PhotoWallItem[] };
+        const d = (await res.json()) as {
+          photos?: PhotoWallItem[];
+          settings?: { maxVotesPerUser?: number; driveFolderUrl?: string };
+        };
         if (d?.photos) setPhotos(d.photos);
+        if (typeof d?.settings?.maxVotesPerUser === 'number') {
+          setMaxVotesPerUser(d.settings.maxVotesPerUser);
+        }
+        if (typeof d?.settings?.driveFolderUrl === 'string') {
+          setDriveFolderUrl(d.settings.driveFolderUrl);
+        }
       }
     } catch {
       // ignore
@@ -117,6 +129,42 @@ export const AdminCommunityTab: React.FC<AdminCommunityTabProps> = ({
     } catch {
       onNotify(isTr ? 'İşlem başarısız.' : 'Action failed.', 'warning');
     }
+  };
+
+  const handleSavePhotoSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingSettings(true);
+    try {
+      const token = await getToken();
+      const res = await fetch('/api/admin/photos/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          maxVotesPerUser: Math.max(1, Math.min(50, Number(maxVotesPerUser) || 6)),
+          driveFolderUrl: driveFolderUrl.trim(),
+        }),
+      });
+      if (!res.ok) throw new Error('settings_failed');
+      onNotify(
+        isTr ? 'Fotoğraf oylama ve Drive ayarları kaydedildi.' : 'Photo voting & Drive settings saved.',
+        'success'
+      );
+      await loadAll();
+    } catch {
+      onNotify(isTr ? 'Ayarlar kaydedilemedi.' : 'Could not save settings.', 'warning');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const handleDownloadPhoto = (ph: PhotoWallItem) => {
+    const a = document.createElement('a');
+    a.href = ph.imageData;
+    const safeAuthor = ph.authorName.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 30) || 'photo';
+    a.download = `kohacon27-${safeAuthor}-${ph.id.slice(0, 6)}.jpg`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
   };
 
   const pendingCount = photos.filter((p) => !p.approved).length;
@@ -233,12 +281,53 @@ export const AdminCommunityTab: React.FC<AdminCommunityTabProps> = ({
         </div>
       </div>
 
-      {/* PHOTO MODERATION */}
-      <div className="space-y-3">
+      {/* PHOTO MODERATION, VOTING & DRIVE SETTINGS */}
+      <div className="space-y-4">
+        <form
+          onSubmit={(e) => void handleSavePhotoSettings(e)}
+          className="bg-white rounded-2xl border border-stone-200 p-4 shadow-sm grid grid-cols-1 md:grid-cols-12 gap-3 items-end"
+        >
+          <div className="md:col-span-3">
+            <label className="block text-[11px] font-bold text-slate-700 mb-1">
+              {isTr ? 'Kişi Başı Maks. Oy' : 'Max Votes Per Person'}
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={50}
+              value={maxVotesPerUser}
+              onChange={(e) => setMaxVotesPerUser(Math.max(1, Math.min(50, Number(e.target.value) || 1)))}
+              className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs font-bold"
+            />
+          </div>
+          <div className="md:col-span-6">
+            <label className="block text-[11px] font-bold text-slate-700 mb-1">
+              {isTr ? 'Google Drive Paylaşım Klasörü Linki (opsiyonel)' : 'Google Drive Folder URL (optional)'}
+            </label>
+            <input
+              type="url"
+              value={driveFolderUrl}
+              onChange={(e) => setDriveFolderUrl(e.target.value)}
+              placeholder="https://drive.google.com/drive/folders/..."
+              className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs"
+            />
+          </div>
+          <div className="md:col-span-3">
+            <button
+              type="submit"
+              disabled={savingSettings}
+              className="w-full py-2 rounded-xl bg-koha-600 hover:bg-koha-700 disabled:opacity-60 text-white text-xs font-bold flex items-center justify-center gap-1.5"
+            >
+              <Save className="w-3.5 h-3.5" />
+              {savingSettings ? (isTr ? 'Kaydediliyor...' : 'Saving...') : isTr ? 'Ayarları Kaydet' : 'Save Settings'}
+            </button>
+          </div>
+        </form>
+
         <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
           <Camera className="w-4 h-4 text-koha-600" />
           <span>
-            {isTr ? 'Fotoğraf Duvarı Onay Kuyruğu' : 'Photo Wall Moderation'} ({pendingCount}{' '}
+            {isTr ? 'Fotoğraf Duvarı Onay & Oylama Sıralaması' : 'Photo Wall Moderation & Leaderboard'} ({pendingCount}{' '}
             {isTr ? 'bekleyen' : 'pending'})
           </span>
         </h3>
@@ -248,12 +337,23 @@ export const AdminCommunityTab: React.FC<AdminCommunityTabProps> = ({
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {photos.map((ph) => (
+            {photos.map((ph, idx) => (
               <div
                 key={ph.id}
                 className="bg-white rounded-2xl border border-stone-200 overflow-hidden shadow-sm flex flex-col"
               >
-                <img src={ph.imageData} alt={ph.caption} className="w-full h-44 object-cover bg-stone-100" />
+                <div className="relative">
+                  <img src={ph.imageData} alt={ph.caption} className="w-full h-44 object-cover bg-stone-100" />
+                  <span className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold inline-flex items-center gap-1 shadow">
+                    <Heart className="w-3 h-3 fill-current" />
+                    {ph.voteCount ?? 0} {isTr ? 'oy' : 'votes'}
+                  </span>
+                  {ph.approved && (ph.voteCount || 0) > 0 && idx < 3 && (
+                    <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-slate-900/85 text-white text-[10px] font-bold">
+                      {idx === 0 ? '🥇 #1' : idx === 1 ? '🥈 #2' : '🥉 #3'}
+                    </span>
+                  )}
+                </div>
                 <div className="p-3 space-y-2 flex-1 flex flex-col justify-between">
                   <div>
                     <span
@@ -268,7 +368,7 @@ export const AdminCommunityTab: React.FC<AdminCommunityTabProps> = ({
                     <p className="text-xs font-bold text-slate-900">{ph.authorName}</p>
                     {ph.caption && <p className="text-[11px] text-slate-600">{ph.caption}</p>}
                   </div>
-                  <div className="flex items-center gap-1.5 pt-1">
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
                     {!ph.approved && (
                       <button
                         type="button"
@@ -279,6 +379,14 @@ export const AdminCommunityTab: React.FC<AdminCommunityTabProps> = ({
                         {isTr ? 'Onayla' : 'Approve'}
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadPhoto(ph)}
+                      className="px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-700 text-[11px] font-bold flex items-center gap-1"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      {isTr ? 'İndir' : 'Save'}
+                    </button>
                     <button
                       type="button"
                       onClick={() => void handleModeratePhoto(ph.id, 'delete')}

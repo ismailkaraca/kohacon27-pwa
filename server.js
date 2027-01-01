@@ -1587,13 +1587,15 @@ app.post('/api/badge/vcard', async (req, res) => {
   };
   const payload = {
     org: clean(req.body?.org, 160),
+    department: clean(req.body?.department, 160),
     title: clean(req.body?.title, 120),
     phone: clean(req.body?.phone, 40),
     email: clean(req.body?.email, 160),
     website: sanitizeUrl(req.body?.website),
-    sharePhone: Boolean(req.body?.sharePhone),
-    shareEmail: Boolean(req.body?.shareEmail),
-    shareWebsite: Boolean(req.body?.shareWebsite),
+    shareDepartment: req.body?.shareDepartment !== false,
+    sharePhone: req.body?.sharePhone !== false,
+    shareEmail: req.body?.shareEmail !== false,
+    shareWebsite: req.body?.shareWebsite !== false,
     updatedAt: FieldValue.serverTimestamp(),
   };
   try {
@@ -1890,25 +1892,148 @@ function invalidatePhotosCache() {
   photosCachedAt = 0;
 }
 
-app.get('/api/public/photos', async (_req, res) => {
+let photoSettingsCache = null;
+let photoSettingsCachedAt = 0;
+
+async function getPhotoWallSettings() {
+  const now = Date.now();
+  if (photoSettingsCache && now - photoSettingsCachedAt < 30_000) return photoSettingsCache;
+  try {
+    const snap = await db.collection('_server_config').doc('photo_wall').get();
+    const d = snap.exists ? snap.data() || {} : {};
+    const maxRaw = Number(d.maxVotesPerUser);
+    const maxVotesPerUser = Number.isFinite(maxRaw)
+      ? Math.max(1, Math.min(50, Math.round(maxRaw)))
+      : 6;
+    const driveFolderUrl = String(d.driveFolderUrl || '').trim();
+    photoSettingsCache = {
+      maxVotesPerUser,
+      driveFolderUrl: /^https:\/\/.+/i.test(driveFolderUrl) ? driveFolderUrl.slice(0, 400) : '',
+    };
+    photoSettingsCachedAt = now;
+    return photoSettingsCache;
+  } catch {
+    return { maxVotesPerUser: 6, driveFolderUrl: '' };
+  }
+}
+
+async function getOptionalUid(req) {
+  const authHeader = String(req.headers.authorization || '');
+  if (!authHeader.startsWith('Bearer ')) return null;
+  try {
+    const decoded = await admin.auth().verifyIdToken(authHeader.slice(7).trim());
+    return decoded?.uid || null;
+  } catch {
+    return null;
+  }
+}
+
+app.get('/api/public/photos', async (req, res) => {
   res.set('Cache-Control', 'no-store');
   const now = Date.now();
-  if (photosCache && now - photosCachedAt < 30_000) {
-    return res.json({ photos: photosCache });
-  }
   try {
-    const snap = await db.collection('_photo_wall').where('approved', '==', true).get();
-    const list = snap.docs
-      .map(serializeDoc)
-      .map(({ uid: _omit, ...rest }) => rest)
-      .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
-      .slice(0, 60);
-    photosCache = list;
-    photosCachedAt = now;
-    return res.json({ photos: list });
+    const [settings, uid] = await Promise.all([getPhotoWallSettings(), getOptionalUid(req)]);
+    let list = photosCache && now - photosCachedAt < 20_000 ? photosCache : null;
+    if (!list) {
+      const [photoSnap, voteSnap] = await Promise.all([
+        db.collection('_photo_wall').where('approved', '==', true).get(),
+        db.collection('_photo_votes').get(),
+      ]);
+      const voteCounts = {};
+      voteSnap.docs.forEach((doc) => {
+        const pid = String(doc.data()?.photoId || '');
+        if (pid) voteCounts[pid] = (voteCounts[pid] || 0) + 1;
+      });
+      list = photoSnap.docs
+        .map(serializeDoc)
+        .map(({ uid: _omit, ...rest }) => ({
+          ...rest,
+          voteCount: voteCounts[rest.id] || 0,
+        }))
+        .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
+        .slice(0, 80);
+      photosCache = list;
+      photosCachedAt = now;
+    }
+
+    let myVotedIds = [];
+    if (uid) {
+      const mySnap = await db.collection('_photo_votes').where('uid', '==', uid).get();
+      myVotedIds = mySnap.docs
+        .map((d) => String(d.data()?.photoId || ''))
+        .filter(Boolean);
+    }
+
+    return res.json({
+      photos: list,
+      maxVotesPerUser: settings.maxVotesPerUser,
+      driveFolderUrl: settings.driveFolderUrl,
+      myVotedIds,
+    });
   } catch (err) {
     console.error('Photos fetch error:', err);
     return res.status(503).json({ error: 'Unable to load photos right now.' });
+  }
+});
+
+app.post('/api/photos/vote', async (req, res) => {
+  const user = await verifyUserRequest(req, res);
+  if (!user) return;
+  const photoId = String(req.body?.photoId || '').trim();
+  if (!photoId || photoId.includes('/')) {
+    return res.status(400).json({ error: 'Valid photoId required.' });
+  }
+  try {
+    const settings = await getPhotoWallSettings();
+    const photoRef = db.collection('_photo_wall').doc(photoId);
+    const photoSnap = await photoRef.get();
+    if (!photoSnap.exists || photoSnap.data()?.approved !== true) {
+      return res.status(404).json({ error: 'Approved photo not found.' });
+    }
+    const voteDocId = `${user.uid}_${photoId}`;
+    const voteRef = db.collection('_photo_votes').doc(voteDocId);
+    const [existingVote, myVotesSnap] = await Promise.all([
+      voteRef.get(),
+      db.collection('_photo_votes').where('uid', '==', user.uid).get(),
+    ]);
+    let myVotedIds = myVotesSnap.docs
+      .map((d) => String(d.data()?.photoId || ''))
+      .filter(Boolean);
+
+    let voted = false;
+    if (existingVote.exists) {
+      await voteRef.delete();
+      myVotedIds = myVotedIds.filter((id) => id !== photoId);
+      voted = false;
+    } else {
+      if (myVotedIds.length >= settings.maxVotesPerUser) {
+        return res.status(409).json({
+          error: `Vote limit reached (${settings.maxVotesPerUser}).`,
+          maxVotesPerUser: settings.maxVotesPerUser,
+          myVotedIds,
+        });
+      }
+      await voteRef.set({
+        uid: user.uid,
+        photoId,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+      myVotedIds.push(photoId);
+      voted = true;
+    }
+    invalidatePhotosCache();
+    const countSnap = await db.collection('_photo_votes').where('photoId', '==', photoId).get();
+    return res.json({
+      ok: true,
+      photoId,
+      voted,
+      voteCount: countSnap.size,
+      myVotedIds,
+      maxVotesPerUser: settings.maxVotesPerUser,
+    });
+  } catch (err) {
+    console.error('Photo vote error:', err);
+    return res.status(503).json({ error: 'Unable to record vote right now.' });
   }
 });
 
@@ -1944,24 +2069,58 @@ app.post('/api/photos/submit', async (req, res) => {
 });
 
 app.get('/api/admin/photos', async (req, res) => {
-  const admin = await verifyAdminRequest(req, res);
-  if (!admin) return;
+  const adminUser = await verifyAdminRequest(req, res);
+  if (!adminUser) return;
   try {
-    const snap = await db.collection('_photo_wall').get();
+    const [snap, voteSnap, settings] = await Promise.all([
+      db.collection('_photo_wall').get(),
+      db.collection('_photo_votes').get(),
+      getPhotoWallSettings(),
+    ]);
+    const voteCounts = {};
+    voteSnap.docs.forEach((doc) => {
+      const pid = String(doc.data()?.photoId || '');
+      if (pid) voteCounts[pid] = (voteCounts[pid] || 0) + 1;
+    });
     const list = snap.docs
       .map(serializeDoc)
-      .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+      .map((p) => ({ ...p, voteCount: voteCounts[p.id] || 0 }))
+      .sort((a, b) => Number(b.voteCount || 0) - Number(a.voteCount || 0) || Number(b.createdAt || 0) - Number(a.createdAt || 0));
     res.set('Cache-Control', 'no-store');
-    return res.json({ photos: list });
+    return res.json({ photos: list, settings });
   } catch (err) {
     console.error('Admin photos fetch error:', err);
     return res.status(503).json({ error: 'Unable to load photos right now.' });
   }
 });
 
+app.post('/api/admin/photos/settings', async (req, res) => {
+  const adminUser = await verifyAdminRequest(req, res);
+  if (!adminUser) return;
+  const maxRaw = Number(req.body?.maxVotesPerUser);
+  const maxVotesPerUser = Number.isFinite(maxRaw)
+    ? Math.max(1, Math.min(50, Math.round(maxRaw)))
+    : 6;
+  const driveRaw = String(req.body?.driveFolderUrl || '').trim();
+  const driveFolderUrl = /^https:\/\/.+/i.test(driveRaw) ? driveRaw.slice(0, 400) : '';
+  try {
+    await db.collection('_server_config').doc('photo_wall').set({
+      maxVotesPerUser,
+      driveFolderUrl,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    photoSettingsCache = { maxVotesPerUser, driveFolderUrl };
+    photoSettingsCachedAt = Date.now();
+    return res.json({ ok: true, settings: photoSettingsCache });
+  } catch (err) {
+    console.error('Photo settings save error:', err);
+    return res.status(503).json({ error: 'Unable to save photo settings.' });
+  }
+});
+
 app.post('/api/admin/photos/moderate', async (req, res) => {
-  const admin = await verifyAdminRequest(req, res);
-  if (!admin) return;
+  const adminUser = await verifyAdminRequest(req, res);
+  if (!adminUser) return;
   const id = String(req.body?.id || '').trim();
   const action = String(req.body?.action || '').trim();
   if (!id || id.includes('/') || !['approve', 'unapprove', 'delete'].includes(action)) {
@@ -1970,7 +2129,11 @@ app.post('/api/admin/photos/moderate', async (req, res) => {
   try {
     const ref = db.collection('_photo_wall').doc(id);
     if (action === 'delete') {
-      await ref.delete();
+      const votesSnap = await db.collection('_photo_votes').where('photoId', '==', id).get();
+      const batch = db.batch();
+      batch.delete(ref);
+      votesSnap.docs.forEach((d) => batch.delete(d.ref));
+      await batch.commit();
     } else {
       await ref.update({ approved: action === 'approve' });
     }

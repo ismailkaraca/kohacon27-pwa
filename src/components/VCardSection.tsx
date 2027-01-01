@@ -6,10 +6,12 @@ import type { AttendeeBadge, Lang } from '../types';
 
 interface VCardState {
   org: string;
+  department: string;
   title: string;
   phone: string;
   email: string;
   website: string;
+  shareDepartment: boolean;
   sharePhone: boolean;
   shareEmail: boolean;
   shareWebsite: boolean;
@@ -139,13 +141,15 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
   const [phoneCode, setPhoneCode] = useState<string>('+90');
   const [data, setData] = useState<VCardState>({
     org: '',
+    department: '',
     title: '',
     phone: '',
     email: '',
     website: '',
-    sharePhone: false,
-    shareEmail: false,
-    shareWebsite: false,
+    shareDepartment: true,
+    sharePhone: true,
+    shareEmail: true,
+    shareWebsite: true,
   });
 
   useEffect(() => {
@@ -163,13 +167,15 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
         setPhoneCode(parsedPhone.dial);
         setData({
           org: String(v.org || ''),
+          department: String(v.department || ''),
           title: String(v.title || ''),
           phone: parsedPhone.local,
           email: String(v.email || ''),
           website: String(v.website || ''),
-          sharePhone: Boolean(v.sharePhone),
-          shareEmail: Boolean(v.shareEmail),
-          shareWebsite: Boolean(v.shareWebsite),
+          shareDepartment: v.shareDepartment !== false,
+          sharePhone: v.sharePhone !== false,
+          shareEmail: v.shareEmail !== false,
+          shareWebsite: v.shareWebsite !== false,
         });
       })
       .catch(() => {});
@@ -179,9 +185,10 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
   }, [user]);
 
   const effectiveOrg = data.org.trim();
+  const effectiveDept = data.shareDepartment ? data.department.trim() : '';
   const fullPhone = useMemo(() => composePhone(phoneCode, data.phone), [phoneCode, data.phone]);
 
-  // RFC 2426 vCard 3.0 formatted with N:Last;First;;; so iOS/Android camera offers "Create New Contact"
+  // RFC 2426 vCard 3.0 formatted with N:Last;First;;; and ORG:Org;Dept
   const vcardText = useMemo(() => {
     const { first, last } = splitName(badge.name);
     const lines = [
@@ -190,7 +197,13 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
       `N:${escapeVCard(last)};${escapeVCard(first)};;;`,
       `FN:${escapeVCard(badge.name.trim())}`,
     ];
-    if (effectiveOrg) lines.push(`ORG:${escapeVCard(effectiveOrg)}`);
+    if (effectiveOrg || effectiveDept) {
+      lines.push(
+        effectiveDept
+          ? `ORG:${escapeVCard(effectiveOrg)};${escapeVCard(effectiveDept)}`
+          : `ORG:${escapeVCard(effectiveOrg)}`
+      );
+    }
     if (data.title.trim()) lines.push(`TITLE:${escapeVCard(data.title.trim())}`);
     if (data.sharePhone && fullPhone) {
       lines.push(`TEL;TYPE=CELL,VOICE:${fullPhone}`);
@@ -207,17 +220,18 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
     lines.push(`NOTE:KohaCon27 Istanbul (${badge.regId})`);
     lines.push('END:VCARD');
     return lines.join('\r\n');
-  }, [badge.name, badge.regId, effectiveOrg, fullPhone, data]);
+  }, [badge.name, badge.regId, effectiveOrg, effectiveDept, fullPhone, data]);
 
   const includedFields = useMemo(() => {
     const items: string[] = [];
     if (effectiveOrg) items.push(isTr ? 'Kurum' : 'Org');
+    if (effectiveDept) items.push(isTr ? 'Departman' : 'Dept');
     if (data.title.trim()) items.push(isTr ? 'Unvan' : 'Title');
     if (data.sharePhone && fullPhone) items.push(isTr ? 'Telefon' : 'Phone');
     if (data.shareEmail && data.email.trim()) items.push(isTr ? 'E-posta' : 'Email');
     if (data.shareWebsite && data.website.trim()) items.push(isTr ? 'Web' : 'Web');
     return items;
-  }, [effectiveOrg, data.title, data.sharePhone, fullPhone, data.shareEmail, data.email, data.shareWebsite, data.website, isTr]);
+  }, [effectiveOrg, effectiveDept, data.title, data.sharePhone, fullPhone, data.shareEmail, data.email, data.shareWebsite, data.website, isTr]);
 
   // Render inline QR
   useEffect(() => {
@@ -260,6 +274,7 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
     e.preventDefault();
     const hasAnyData = Boolean(
       data.org.trim() ||
+        data.department.trim() ||
         data.title.trim() ||
         data.phone.trim() ||
         data.email.trim() ||
@@ -328,6 +343,7 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
     const summaryLines = [
       `*${badge.name}*`,
       effectiveOrg ? `${effectiveOrg}` : '',
+      effectiveDept ? `${effectiveDept}` : '',
       data.title.trim() ? `${data.title.trim()}` : '',
       data.sharePhone && fullPhone ? `📞 ${fullPhone}` : '',
       data.shareEmail && data.email.trim() ? `✉️ ${data.email.trim()}` : '',
@@ -467,6 +483,40 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
           placeholder={isTr ? 'Kurum / Şirket' : 'Organization / Company'}
           className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs"
         />
+
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              maxLength={160}
+              value={data.department}
+              onChange={(e) =>
+                setData((p) => ({ ...p, department: e.target.value }))
+              }
+              placeholder={isTr ? 'Departman / Birim (ör. Kütüphane, BT)' : 'Department / Unit'}
+              className="flex-1 px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs"
+            />
+            <button
+              type="button"
+              onClick={() => setData((p) => ({ ...p, shareDepartment: !p.shareDepartment }))}
+              className={`px-3 py-2.5 rounded-xl border text-[11px] font-bold flex items-center gap-1 shrink-0 transition ${
+                data.shareDepartment
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-stone-100 text-slate-500 border-stone-200'
+              }`}
+            >
+              {data.shareDepartment ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+              {data.shareDepartment ? (isTr ? 'Açık' : 'Shown') : isTr ? 'Gizli' : 'Hidden'}
+            </button>
+          </div>
+          {data.department.trim() && !data.shareDepartment && (
+            <p className="text-[10px] font-semibold text-amber-700 pl-1">
+              {isTr
+                ? 'Departman girildi ama şu an QR/VCF’te gizli — göstermek için “Gizli” düğmesine basın.'
+                : 'Department entered but currently hidden from QR/VCF — tap “Hidden” to show.'}
+            </p>
+          )}
+        </div>
 
         <input
           type="text"
