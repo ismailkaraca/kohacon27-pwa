@@ -262,12 +262,42 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
   const qrCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const verifyUrl = `https://kohacon27.cloud.run/verify?code=${encodeURIComponent(badge.regId)}`;
   const siteUrl = 'https://kohacon27.cloud.run';
+  const officialSiteUrl = 'https://kohacon27.ktb.gov.tr/';
+
+  const linkedInSkills = useMemo(
+    () =>
+      isTr
+        ? [
+            'Koha ILS',
+            'Açık Kaynak Yazılım',
+            'Kütüphane Otomasyonu',
+            'Kütüphanecilik',
+            'Bilgi ve Belge Yönetimi',
+            'Kataloglama ve Üstveri',
+          ]
+        : [
+            'Koha ILS',
+            'Open Source Software',
+            'Library Automation',
+            'Librarianship',
+            'Information Management',
+            'Metadata & Cataloging',
+          ],
+    [isTr]
+  );
+
+  const mediaTitle = isTr
+    ? `KohaCon27 İstanbul Katılım Sertifikası (${badge.badgeCategory})`
+    : `KohaCon27 İstanbul Certificate of Participation (${badge.badgeCategory})`;
+  const mediaDesc = isTr
+    ? `23–27 Ağustos 2027 • Rami Kütüphanesi, İstanbul. Resmi site: ${officialSiteUrl} • Doğrulama: ${verifyUrl}`
+    : `23–27 August 2027 • Rami Library, İstanbul. Official site: ${officialSiteUrl} • Verify: ${verifyUrl}`;
 
   const defaultCaption = useMemo(() => {
     if (isTr) {
-      return `🎉 23–27 Ağustos 2027 tarihlerinde Rami Kütüphanesi'nde düzenlenen KohaCon27 İstanbul Konferansı ve Hackfest etkinliklerine "${badge.badgeCategory}" olarak katıldım!\n\n✅ Sertifikamı doğrula: ${verifyUrl}\n🌐 Etkinlik: ${siteUrl}\n\n#KohaCon27 #KohaCon27Istanbul #KohaILS #RamiKütüphanesi #AçıkKaynak #Kütüphane`;
+      return `🎉 23–27 Ağustos 2027 tarihlerinde Rami Kütüphanesi'nde düzenlenen KohaCon27 İstanbul Konferansı ve Hackfest etkinliklerine "${badge.badgeCategory}" olarak katıldım!\n\n✅ Sertifikamı doğrula: ${verifyUrl}\n🏛️ Resmi site: ${officialSiteUrl}\n📱 Etkinlik uygulaması: ${siteUrl}\n\n#KohaCon27 #KohaCon27Istanbul #KohaILS #RamiKütüphanesi #AçıkKaynak #Kütüphane`;
     }
-    return `🎉 Proud to participate as "${badge.badgeCategory}" at KohaCon27 İstanbul Conference & Hackfest hosted at Rami Library (23–27 August 2027)!\n\n✅ Verify my certificate: ${verifyUrl}\n🌐 Event: ${siteUrl}\n\n#KohaCon27 #KohaCon27Istanbul #KohaILS #RamiLibrary #OpenSource #Libraries`;
+    return `🎉 Proud to participate as "${badge.badgeCategory}" at KohaCon27 İstanbul Conference & Hackfest hosted at Rami Library (23–27 August 2027)!\n\n✅ Verify my certificate: ${verifyUrl}\n🏛️ Official site: ${officialSiteUrl}\n📱 Event app: ${siteUrl}\n\n#KohaCon27 #KohaCon27Istanbul #KohaILS #RamiLibrary #OpenSource #Libraries`;
   }, [isTr, badge.badgeCategory, verifyUrl]);
 
   const [caption, setCaption] = useState(defaultCaption);
@@ -690,6 +720,97 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
                 onChange={(e) => setCaption(e.target.value)}
                 className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-stone-50 text-xs text-slate-800 leading-relaxed focus:outline-none focus:ring-2 focus:ring-koha-500"
               />
+            </div>
+
+            {/* LinkedIn Skills & Media quick-copy helper */}
+            <div className="pt-3 border-t border-stone-200 grid grid-cols-1 md:grid-cols-2 gap-3">
+              {/* Skills */}
+              <div className="p-3 rounded-xl bg-stone-50 border border-stone-200 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11px] font-extrabold text-slate-800">
+                    {isTr ? 'LinkedIn Yetenekler (Skills)' : 'LinkedIn Skills'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void copyText(linkedInSkills.join(', '));
+                      flashNotice(isTr ? 'Tüm yetenekler kopyalandı!' : 'All skills copied!');
+                    }}
+                    className="px-2 py-0.5 rounded-md bg-white border border-stone-200 hover:bg-stone-100 text-[10px] font-bold text-slate-700 inline-flex items-center gap-1"
+                  >
+                    <Copy className="w-3 h-3" />
+                    {isTr ? 'Tümünü Kopyala' : 'Copy All'}
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {linkedInSkills.map((sk) => (
+                    <button
+                      key={sk}
+                      type="button"
+                      onClick={() => {
+                        void copyText(sk);
+                        flashNotice(isTr ? `“${sk}” kopyalandı!` : `Copied “${sk}”!`);
+                      }}
+                      className="px-2 py-1 rounded-full bg-white hover:bg-[#0A66C2]/10 border border-stone-200 hover:border-[#0A66C2]/40 text-[10px] font-semibold text-slate-700 hover:text-[#0A66C2] transition"
+                    >
+                      + {sk}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Media */}
+              <div className="p-3 rounded-xl bg-stone-50 border border-stone-200 space-y-2">
+                <p className="text-[11px] font-extrabold text-slate-800">
+                  {isTr ? 'LinkedIn Medya & Resmi Site' : 'LinkedIn Media & Official Site'}
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleInstagramShare('post')}
+                    className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-stone-100 border border-stone-200 text-[10px] font-bold text-slate-800 inline-flex items-center gap-1"
+                  >
+                    <Copy className="w-3 h-3 text-koha-600" />
+                    {isTr ? 'Medya Görseli İndir (PNG)' : 'Download Media (PNG)'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void copyText(verifyUrl);
+                      flashNotice(isTr ? 'Doğrulama linki kopyalandı!' : 'Verification URL copied!');
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-stone-100 border border-stone-200 text-[10px] font-bold text-slate-800 inline-flex items-center gap-1"
+                  >
+                    <Copy className="w-3 h-3 text-emerald-600" />
+                    {isTr ? 'Doğrulama Linki' : 'Verify Link'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void copyText(`${mediaTitle}\n${mediaDesc}`);
+                      flashNotice(isTr ? 'Medya başlık ve açıklaması kopyalandı!' : 'Media title & description copied!');
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-stone-100 border border-stone-200 text-[10px] font-bold text-slate-800 inline-flex items-center gap-1"
+                  >
+                    <Copy className="w-3 h-3 text-[#0A66C2]" />
+                    {isTr ? 'Başlık & Açıklama' : 'Title & Description'}
+                  </button>
+                  <a
+                    href={officialSiteUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2.5 py-1.5 rounded-lg bg-koha-50 hover:bg-koha-100 border border-koha-200 text-[10px] font-bold text-koha-700 inline-flex items-center gap-1"
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                    kohacon27.ktb.gov.tr
+                  </a>
+                </div>
+                <p className="text-[10px] text-slate-500 leading-snug">
+                  {isTr
+                    ? 'LinkedIn güvenlik gereği Medya ve Yetenekler alanlarını URL ile otomatik doldurmaz; yukarıdaki butonlarla kopyalayıp ilgili alana yapıştırabilirsiniz.'
+                    : 'LinkedIn does not pre-fill Media or Skills via URL; copy them above and paste into the dialog.'}
+                </p>
+              </div>
             </div>
           </div>
         </div>
