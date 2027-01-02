@@ -4,6 +4,7 @@ import {
   Award,
   Check,
   Copy,
+  Download,
   ExternalLink,
   Instagram,
   Linkedin,
@@ -227,6 +228,239 @@ async function renderSocialCardBlob(
   });
 }
 
+// True Landscape A4 aspect ratio (297 × 210 mm @ 10 px/mm = 2970 × 2100 px)
+async function renderLandscapeCertificatePng(
+  badge: AttendeeBadge,
+  verifyUrl: string
+): Promise<Blob> {
+  const W = 2970;
+  const H = 2100;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('canvas_unavailable');
+
+  // White background with subtle crimson glow at top center
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, W, H);
+  const grad = ctx.createRadialGradient(W / 2, 0, 60, W / 2, 0, W * 0.55);
+  grad.addColorStop(0, 'rgba(224, 0, 0, 0.055)');
+  grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Double crimson border frame
+  const pad = 90;
+  ctx.strokeStyle = '#E00000';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(pad, pad, W - pad * 2, H - pad * 2);
+  ctx.lineWidth = 4;
+  ctx.strokeRect(pad + 28, pad + 28, W - (pad + 28) * 2, H - (pad + 28) * 2);
+
+  // Corner accents
+  const cLen = 84;
+  const cOff = pad + 56;
+  ctx.lineWidth = 10;
+  ctx.strokeStyle = '#E00000';
+  const corners = [
+    [cOff, cOff, 1, 1],
+    [W - cOff, cOff, -1, 1],
+    [cOff, H - cOff, 1, -1],
+    [W - cOff, H - cOff, -1, -1],
+  ];
+  corners.forEach(([cx, cy, dx, dy]) => {
+    ctx.beginPath();
+    ctx.moveTo(cx, cy + dy * cLen);
+    ctx.lineTo(cx, cy);
+    ctx.lineTo(cx + dx * cLen, cy);
+    ctx.stroke();
+  });
+
+  // Load logo and QR
+  const [logoImg, qrDataUrl] = await Promise.all([
+    loadImage('/kohacon27-header-logo.png'),
+    QRCode.toDataURL(verifyUrl, {
+      width: 360,
+      margin: 1,
+      errorCorrectionLevel: 'M',
+      color: { dark: '#0f172a', light: '#ffffff' },
+    }),
+  ]);
+  const qrImg = await loadImage(qrDataUrl);
+
+  const centerX = W / 2;
+  let y = 240;
+
+  if (logoImg) {
+    const targetH = 220;
+    const ratio = logoImg.width / Math.max(1, logoImg.height);
+    const targetW = targetH * ratio;
+    ctx.drawImage(logoImg, centerX - targetW / 2, y, targetW, targetH);
+    y += targetH + 78;
+  } else {
+    ctx.fillStyle = '#E00000';
+    ctx.font = '800 84px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('KohaCon27 İstanbul', centerX, y + 80);
+    y += 170;
+  }
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#E00000';
+  ctx.font = '800 38px Inter, sans-serif';
+  ctx.fillText('KATILIM SERTİFİKASI  •  CERTIFICATE OF PARTICIPATION', centerX, y);
+  y += 58;
+
+  ctx.fillStyle = '#475569';
+  ctx.font = '600 36px Inter, sans-serif';
+  ctx.fillText('23–27 Ağustos / August 2027   •   Rami Kütüphanesi / Rami Library, İstanbul', centerX, y);
+  y += 90;
+
+  // Top divider
+  ctx.strokeStyle = '#e7e5e4';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(260, y);
+  ctx.lineTo(W - 260, y);
+  ctx.stroke();
+  y += 108;
+
+  ctx.fillStyle = '#64748b';
+  ctx.font = '600 34px Inter, sans-serif';
+  ctx.fillText('BU BELGE İLE  /  THIS CERTIFIES THAT', centerX, y);
+  y += 130;
+
+  // Attendee name
+  ctx.fillStyle = '#0f172a';
+  ctx.font = '800 116px Inter, sans-serif';
+  y = wrapCanvasText(ctx, badge.name, centerX, y, W - 520, 128);
+  y += 18;
+
+  // Org + Country
+  const meta = [badge.org, badge.country].filter(Boolean).join(' • ');
+  if (meta) {
+    ctx.fillStyle = '#334155';
+    ctx.font = '600 50px Inter, sans-serif';
+    y = wrapCanvasText(ctx, meta, centerX, y, W - 560, 64);
+  }
+  y += 66;
+
+  // Two-column bilingual body text
+  const colW = 1040;
+  const colGap = 110;
+  const leftX = centerX - colGap / 2 - colW / 2;
+  const rightX = centerX + colGap / 2 + colW / 2;
+
+  ctx.fillStyle = '#334155';
+  ctx.font = '500 36px Inter, sans-serif';
+  wrapCanvasText(
+    ctx,
+    `Rami Kütüphanesi’nde düzenlenen KohaCon27 İstanbul Konferansı ve Hackfest etkinliklerine “${badge.badgeCategory}” olarak katıldığını belgeleriz.`,
+    leftX,
+    y,
+    colW,
+    54
+  );
+
+  // Middle vertical divider
+  ctx.strokeStyle = '#e7e5e4';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(centerX, y - 34);
+  ctx.lineTo(centerX, y + 125);
+  ctx.stroke();
+
+  ctx.fillStyle = '#475569';
+  ctx.font = 'italic 36px Inter, sans-serif';
+  wrapCanvasText(
+    ctx,
+    `has participated as “${badge.badgeCategory}” in the KohaCon27 İstanbul Conference & Hackfest hosted at Rami Library, İstanbul.`,
+    rightX,
+    y,
+    colW,
+    54
+  );
+
+  // Bottom divider
+  const footTop = 1495;
+  ctx.strokeStyle = '#e7e5e4';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(260, footTop);
+  ctx.lineTo(W - 260, footTop);
+  ctx.stroke();
+
+  // Bottom left: QR verification block
+  const qrSize = 230;
+  const qrX = 270;
+  const qrY = 1585;
+  if (qrImg) {
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(qrX - 18, qrY - 18, qrSize + 36, qrSize + 36);
+    ctx.drawImage(qrImg, qrX, qrY, qrSize, qrSize);
+  }
+  ctx.textAlign = 'left';
+  const infoX = qrX + qrSize + 52;
+  ctx.fillStyle = '#0f172a';
+  ctx.font = '800 32px Inter, sans-serif';
+  ctx.fillText('DOĞRULAMA / VERIFICATION', infoX, qrY + 52);
+  ctx.fillStyle = '#E00000';
+  ctx.font = '700 40px monospace';
+  ctx.fillText(badge.regId, infoX, qrY + 112);
+  ctx.fillStyle = '#475569';
+  ctx.font = '600 28px Inter, sans-serif';
+  ctx.fillText('kohacon27.cloud.run/verify', infoX, qrY + 162);
+  ctx.fillStyle = '#64748b';
+  ctx.font = '500 24px Inter, sans-serif';
+  ctx.fillText('QR kodu okutarak doğrulayın / Scan QR to verify', infoX, qrY + 204);
+
+  // Bottom center: Crimson seal
+  const sealY = 1700;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(centerX, sealY, 126, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(224, 0, 0, 0.04)';
+  ctx.fill();
+  ctx.lineWidth = 8;
+  ctx.strokeStyle = '#E00000';
+  ctx.stroke();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#E00000';
+  ctx.font = '800 30px Inter, sans-serif';
+  ctx.fillText('KOHACON27', centerX, sealY - 8);
+  ctx.fillText('İSTANBUL', centerX, sealY + 32);
+  ctx.font = '700 22px Inter, sans-serif';
+  ctx.fillText('VERIFIED • 2027', centerX, sealY + 68);
+  ctx.restore();
+
+  // Bottom right: Organizing Committee signature
+  const sigRight = W - 270;
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#0f172a';
+  ctx.font = 'italic 800 42px Inter, sans-serif';
+  ctx.fillText('KohaCon27 İstanbul', sigRight, 1690);
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(sigRight - 520, 1716);
+  ctx.lineTo(sigRight, 1716);
+  ctx.stroke();
+  ctx.font = '700 34px Inter, sans-serif';
+  ctx.fillText('Düzenleme Kurulu', sigRight, 1768);
+  ctx.fillStyle = '#475569';
+  ctx.font = '500 30px Inter, sans-serif';
+  ctx.fillText('Organizing Committee', sigRight, 1812);
+
+  return await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error('blob_failed'));
+    }, 'image/png');
+  });
+}
+
 async function copyText(text: string): Promise<boolean> {
   try {
     if (navigator.clipboard?.writeText) {
@@ -303,6 +537,27 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
   const [caption, setCaption] = useState(defaultCaption);
   const [copiedNotice, setCopiedNotice] = useState<string>('');
   const [busyFormat, setBusyFormat] = useState<'post' | 'story' | null>(null);
+  const [busyPng, setBusyPng] = useState(false);
+  const [linkedInGuideOpen, setLinkedInGuideOpen] = useState(false);
+  const [redirectSec, setRedirectSec] = useState<number>(2);
+  const [redirectDone, setRedirectDone] = useState(false);
+  const redirectTimerRef = useRef<number | null>(null);
+  const countdownIntervalRef = useRef<number | null>(null);
+
+  const clearRedirectTimers = () => {
+    if (redirectTimerRef.current !== null) {
+      window.clearTimeout(redirectTimerRef.current);
+      redirectTimerRef.current = null;
+    }
+    if (countdownIntervalRef.current !== null) {
+      window.clearInterval(countdownIntervalRef.current);
+      countdownIntervalRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => clearRedirectTimers();
+  }, []);
 
   useEffect(() => {
     setCaption(defaultCaption);
@@ -342,14 +597,49 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
     flashNotice(isTr ? 'Paylaşım metni kopyalandı!' : 'Share caption copied!');
   };
 
+  const handleDownloadCertificatePng = async () => {
+    setBusyPng(true);
+    try {
+      const blob = await renderLandscapeCertificatePng(badge, verifyUrl);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `kohacon27-sertifika-${badge.regId}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      flashNotice(
+        isTr
+          ? 'Yatay A4 sertifika PNG olarak indirildi (2970×2100).'
+          : 'Landscape A4 certificate downloaded as PNG (2970×2100).'
+      );
+    } catch {
+      flashNotice(
+        isTr ? 'PNG sertifika oluşturulamadı.' : 'Could not generate PNG certificate.'
+      );
+    } finally {
+      setBusyPng(false);
+    }
+  };
+
   const handleLinkedInProfile = async () => {
+    clearRedirectTimers();
     await copyText(caption);
-    flashNotice(
-      isTr
-        ? 'Metin kopyalandı ve LinkedIn profil sertifika sayfası açıldı.'
-        : 'Caption copied and LinkedIn Add-to-Profile opened.'
-    );
-    window.open(linkedInProfileUrl, '_blank', 'noopener,noreferrer');
+    setRedirectSec(2);
+    setRedirectDone(false);
+    setLinkedInGuideOpen(true);
+
+    countdownIntervalRef.current = window.setInterval(() => {
+      setRedirectSec((prev) => Math.max(0, prev - 1));
+    }, 1000);
+
+    redirectTimerRef.current = window.setTimeout(() => {
+      clearRedirectTimers();
+      setRedirectSec(0);
+      setRedirectDone(true);
+      window.open(linkedInProfileUrl, '_blank', 'noopener,noreferrer');
+    }, 2000);
   };
 
   const handleLinkedInPost = async () => {
@@ -457,6 +747,15 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
               <ExternalLink className="w-3.5 h-3.5" />
               {isTr ? 'Doğrula' : 'Verify'}
             </a>
+            <button
+              type="button"
+              disabled={busyPng}
+              onClick={() => void handleDownloadCertificatePng()}
+              className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 transition"
+            >
+              <Download className="w-3.5 h-3.5" />
+              {busyPng ? (isTr ? 'Hazırlanıyor...' : 'Generating...') : isTr ? 'PNG İndir' : 'Save PNG'}
+            </button>
             <button
               type="button"
               onClick={() => window.print()}
@@ -815,6 +1114,130 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
           </div>
         </div>
       </div>
+
+      {/* LinkedIn 2-Second Info & Auto-Redirect Pop-up */}
+      {linkedInGuideOpen && (
+        <div
+          onClick={() => {
+            clearRedirectTimers();
+            setLinkedInGuideOpen(false);
+          }}
+          className="fixed inset-0 z-[95] bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4 print:hidden"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-3xl border border-stone-200 shadow-2xl max-w-md w-full p-5 sm:p-6 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-2xl bg-[#0A66C2] text-white flex items-center justify-center shrink-0">
+                  <Linkedin className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="text-sm font-extrabold text-slate-900">
+                    {isTr ? 'LinkedIn’e Yönlendiriliyorsunuz' : 'Redirecting to LinkedIn'}
+                  </h4>
+                  <p className="text-[11px] font-bold text-[#0A66C2]">
+                    {redirectDone
+                      ? isTr
+                        ? 'LinkedIn yeni sekmede açıldı'
+                        : 'LinkedIn opened in a new tab'
+                      : isTr
+                      ? `${redirectSec} saniye içinde otomatik açılacak…`
+                      : `Opening automatically in ${redirectSec}s…`}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  clearRedirectTimers();
+                  setLinkedInGuideOpen(false);
+                }}
+                className="p-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-700"
+                aria-label={isTr ? 'Kapat' : 'Close'}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5 text-xs text-slate-700 leading-relaxed">
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900">
+                <p className="font-bold">
+                  {isTr ? '✅ Otomatik Aktarılan Bilgiler:' : '✅ Pre-Filled Automatically:'}
+                </p>
+                <p className="text-[11px] mt-0.5">
+                  {isTr
+                    ? 'Sertifika adı, veren kurum (KohaCon27 İstanbul), tarih (Ağustos 2027), doğrulama kodu ve doğrulama linki LinkedIn’e otomatik aktarılır.'
+                    : 'Certificate name, issuing org (KohaCon27 İstanbul), date (August 2027), credential ID, and verification URL are pre-filled automatically.'}
+                </p>
+              </div>
+
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900">
+                <p className="font-bold">
+                  {isTr ? 'ℹ️ Elle Eklenecek Alanlar (Medya & Yetenekler):' : 'ℹ️ Add Manually (Media & Skills):'}
+                </p>
+                <p className="text-[11px] mt-0.5">
+                  {isTr
+                    ? 'LinkedIn, Medya ve Yetenekler alanlarını dış bağlantı ile otomatik doldurmaz. İsterseniz bu sayfaya geri dönüp aşağıdaki butonlarla sertifika görselini indirebilir ve önerilen yetenekleri kopyalayabilirsiniz.'
+                    : 'LinkedIn does not auto-fill Media or Skills via URL. Return to this page anytime to download the certificate PNG and copy suggested skills below.'}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {linkedInSkills.slice(0, 4).map((sk) => (
+                  <button
+                    key={sk}
+                    type="button"
+                    onClick={() => {
+                      void copyText(sk);
+                      flashNotice(isTr ? `“${sk}” kopyalandı!` : `Copied “${sk}”!`);
+                    }}
+                    className="px-2 py-1 rounded-full bg-stone-100 hover:bg-[#0A66C2]/10 border border-stone-200 text-[10px] font-semibold text-slate-700"
+                  >
+                    + {sk}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <a
+                href={linkedInProfileUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => {
+                  clearRedirectTimers();
+                  setRedirectDone(true);
+                }}
+                className="flex-1 min-w-[140px] py-2.5 rounded-xl bg-[#0A66C2] hover:bg-[#004182] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition"
+              >
+                <Linkedin className="w-4 h-4" />
+                {isTr ? 'Şimdi LinkedIn’e Git' : 'Open LinkedIn Now'}
+              </a>
+              <button
+                type="button"
+                disabled={busyPng}
+                onClick={() => void handleDownloadCertificatePng()}
+                className="px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                PNG
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  clearRedirectTimers();
+                  setLinkedInGuideOpen(false);
+                }}
+                className="px-3.5 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-700 text-xs font-bold"
+              >
+                {isTr ? 'Kapat' : 'Close'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
