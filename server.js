@@ -2607,6 +2607,259 @@ app.get('/api/public/bootstrap', async (_req, res) => {
   }
 });
 
+// ---- Stateless Digital Business Card endpoints (no DB storage, KVKK-safe) ----
+function escapeHtmlCard(s) {
+  return String(s || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function escapeVCardServer(v) {
+  return String(v || '')
+    .replace(/\\/g, '\\\\')
+    .replace(/\r?\n/g, ' ')
+    .replace(/;/g, '\\;')
+    .replace(/,/g, '\\,');
+}
+
+function safeCardUrl(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const withProto = /^https?:\/\//i.test(s) ? s : `https://${s}`;
+  try {
+    const u = new URL(withProto);
+    if (u.protocol === 'http:' || u.protocol === 'https:') return u.toString();
+  } catch {
+    // invalid URL
+  }
+  return '';
+}
+
+function decodeCardParam(raw) {
+  if (typeof raw !== 'string' || !raw || raw.length > 4096) return null;
+  try {
+    const b64 = raw.replace(/-/g, '+').replace(/_/g, '/');
+    const pad = b64.length % 4 ? '='.repeat(4 - (b64.length % 4)) : '';
+    const jsonStr = Buffer.from(b64 + pad, 'base64').toString('utf8');
+    const obj = JSON.parse(jsonStr);
+    if (!obj || typeof obj !== 'object') return null;
+    const name = String(obj.n || '').trim().slice(0, 140);
+    if (!name) return null;
+    const phoneRaw = String(obj.p || '').trim().slice(0, 32);
+    const phone = phoneRaw.startsWith('+')
+      ? `+${phoneRaw.replace(/[^\d]/g, '')}`
+      : phoneRaw.replace(/[^\d+]/g, '');
+    return {
+      n: name,
+      o: String(obj.o || '').trim().slice(0, 160),
+      d: String(obj.d || '').trim().slice(0, 160),
+      t: String(obj.t || '').trim().slice(0, 120),
+      p: phone === '+' ? '' : phone,
+      e: String(obj.e || '').trim().slice(0, 160),
+      w: safeCardUrl(obj.w).slice(0, 240),
+      r: String(obj.r || '').trim().slice(0, 64),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function buildServerVCard(card) {
+  const parts = card.n.split(/\s+/).filter(Boolean);
+  const first = parts.length <= 1 ? parts[0] || '' : parts.slice(0, -1).join(' ');
+  const last = parts.length <= 1 ? '' : parts[parts.length - 1];
+  const uid = `kc27-${crypto.randomUUID()}`;
+  const lines = [
+    'BEGIN:VCARD',
+    'VERSION:3.0',
+    `UID:urn:uuid:${uid}`,
+    `N:${escapeVCardServer(last)};${escapeVCardServer(first)};;;`,
+    `FN:${escapeVCardServer(card.n)}`,
+  ];
+  if (card.o || card.d) {
+    lines.push(
+      card.d
+        ? `ORG:${escapeVCardServer(card.o)};${escapeVCardServer(card.d)}`
+        : `ORG:${escapeVCardServer(card.o)}`
+    );
+  }
+  if (card.t) lines.push(`TITLE:${escapeVCardServer(card.t)}`);
+  if (card.p) lines.push(`TEL;TYPE=CELL,VOICE:${card.p}`);
+  if (card.e) lines.push(`EMAIL;TYPE=INTERNET:${card.e}`);
+  if (card.w) lines.push(`URL:${card.w}`);
+  if (card.r) lines.push(`NOTE:KohaCon27 Istanbul (${escapeVCardServer(card.r)})`);
+  lines.push('END:VCARD');
+  return `${lines.join('\r\n')}\r\n`;
+}
+
+app.get('/card.vcf', (req, res) => {
+  const card = decodeCardParam(String(req.query.d || ''));
+  if (!card) return res.status(400).type('text/plain').send('Invalid contact card');
+  const vcf = buildServerVCard(card);
+  const slug =
+    card.n
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'contact';
+  const ua = String(req.headers['user-agent'] || '');
+  const isIOS = /iPhone|iPad|iPod/i.test(ua);
+  res.set({
+    'Content-Type': 'text/vcard; charset=utf-8',
+    'Content-Disposition': `${isIOS ? 'inline' : 'attachment'}; filename="${slug}.vcf"`,
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'no-store, no-cache, must-revalidate',
+  });
+  return res.send(vcf);
+});
+
+app.get('/card', (req, res) => {
+  const rawD = String(req.query.d || '');
+  const card = decodeCardParam(rawD);
+  if (!card) {
+    return res
+      .status(400)
+      .type('html')
+      .send(
+        '<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KohaCon27</title></head><body style="font-family:system-ui,sans-serif;text-align:center;padding:48px 20px"><h2>Geçersiz kartvizit bağlantısı</h2><p><a href="/" style="color:#E00000;font-weight:700">KohaCon27’ye dön</a></p></body></html>'
+      );
+  }
+  const vcfHref = `/card.vcf?d=${encodeURIComponent(rawD)}`;
+  const waDigits = card.p ? card.p.replace(/[^\d]/g, '') : '';
+  const orgLine = [card.o, card.d].filter(Boolean).join(' • ');
+  const html = `<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>${escapeHtmlCard(card.n)} — KohaCon27 İstanbul</title>
+  <style>
+    :root { color-scheme: light dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f5f5f4;
+      color: #0f172a;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    @media (prefers-color-scheme: dark) {
+      body { background: #0b0f17; color: #f1f5f9; }
+      .card { background: #131926 !important; border-color: #273244 !important; }
+      .row { background: #0f172a !important; border-color: #273244 !important; color: #e2e8f0 !important; }
+      .muted { color: #94a3b8 !important; }
+    }
+    .card {
+      width: 100%;
+      max-width: 420px;
+      background: #fff;
+      border: 1px solid #e7e5e4;
+      border-radius: 28px;
+      overflow: hidden;
+      box-shadow: 0 20px 50px rgba(15, 23, 42, .12);
+    }
+    .hero {
+      background: linear-gradient(135deg, #b80000 0%, #E00000 60%, #7f1d1d 100%);
+      color: #fff;
+      padding: 28px 24px 24px;
+      text-align: center;
+    }
+    .badge {
+      display: inline-block;
+      background: rgba(255,255,255,.18);
+      border-radius: 999px;
+      padding: 4px 12px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: .04em;
+      text-transform: uppercase;
+      margin-bottom: 12px;
+    }
+    h1 { margin: 0; font-size: 24px; line-height: 1.2; font-weight: 800; }
+    .sub { margin: 6px 0 0; font-size: 13px; opacity: .92; font-weight: 600; }
+    .body { padding: 20px; display: flex; flex-direction: column; gap: 10px; }
+    .cta {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+      padding: 15px 18px;
+      border-radius: 16px;
+      background: #E00000;
+      color: #fff;
+      text-decoration: none;
+      font-size: 15px;
+      font-weight: 800;
+      box-shadow: 0 8px 20px rgba(224,0,0,.28);
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 14px;
+      border-radius: 14px;
+      border: 1px solid #e7e5e4;
+      background: #fafaf9;
+      text-decoration: none;
+      color: #0f172a;
+      font-size: 13px;
+      font-weight: 600;
+      word-break: break-all;
+    }
+    .row small { font-size: 10px; font-weight: 700; text-transform: uppercase; opacity: .65; flex-shrink: 0; }
+    .muted { text-align: center; font-size: 11px; color: #64748b; margin: 6px 0 0; line-height: 1.4; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="hero">
+      <div class="badge">KohaCon27 İstanbul${card.r ? ` • ${escapeHtmlCard(card.r)}` : ''}</div>
+      <h1>${escapeHtmlCard(card.n)}</h1>
+      ${card.t ? `<p class="sub">${escapeHtmlCard(card.t)}</p>` : ''}
+      ${orgLine ? `<p class="sub" style="opacity:.85">${escapeHtmlCard(orgLine)}</p>` : ''}
+    </div>
+    <div class="body">
+      <a class="cta" id="add-contact" href="${escapeHtmlCard(vcfHref)}">＋ Rehbere Yeni Kişi Olarak Ekle</a>
+      ${card.p ? `<a class="row" href="tel:${escapeHtmlCard(card.p)}"><span>📞 ${escapeHtmlCard(card.p)}</span><small>Ara</small></a>` : ''}
+      ${waDigits ? `<a class="row" href="https://wa.me/${escapeHtmlCard(waDigits)}" target="_blank" rel="noopener noreferrer"><span>💬 WhatsApp</span><small>Mesaj</small></a>` : ''}
+      ${card.e ? `<a class="row" href="mailto:${escapeHtmlCard(card.e)}"><span>✉️ ${escapeHtmlCard(card.e)}</span><small>E-posta</small></a>` : ''}
+      ${card.w ? `<a class="row" href="${escapeHtmlCard(card.w)}" target="_blank" rel="noopener noreferrer"><span>🔗 ${escapeHtmlCard(card.w.replace(/^https?:\/\//i, ''))}</span><small>Web</small></a>` : ''}
+      <p class="muted">Yeni kişi olarak kaydetmek için yukarıdaki kırmızı butona dokunun. Bu kart sunucuda saklanmaz.</p>
+    </div>
+  </main>
+  <script>
+    (function () {
+      var isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+      if (isIOS && !sessionStorage.getItem('kc27_vcf_opened')) {
+        sessionStorage.setItem('kc27_vcf_opened', '1');
+        setTimeout(function () {
+          window.location.href = ${JSON.stringify(vcfHref)};
+        }, 180);
+      }
+    })();
+  </script>
+</body>
+</html>`;
+  res.set({
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'no-store, no-cache, must-revalidate',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+  });
+  return res.send(html);
+});
+
 const distDir = path.join(__dirname, 'dist');
 
 app.get('/sw.js', (_req, res) => {

@@ -268,6 +268,34 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
     return `${lines.join('\r\n')}\r\n`;
   }, [badge.name, badge.regId, effectiveOrg, effectiveDept, fullPhone, data]);
 
+  // Encode contact card into a stateless HTTPS URL so every iOS/Android camera opens the
+  // direct "Create New Contact" card page instead of Android's existing-contact picker.
+  const cardShareUrl = useMemo(() => {
+    const payload: Record<string, string> = { n: badge.name.trim() };
+    if (effectiveOrg) payload.o = effectiveOrg;
+    if (effectiveDept) payload.d = effectiveDept;
+    if (data.title.trim()) payload.t = data.title.trim();
+    if (fullPhone) payload.p = fullPhone;
+    if (data.email.trim()) payload.e = data.email.trim();
+    if (data.website.trim()) {
+      payload.w = /^https?:\/\//i.test(data.website.trim())
+        ? data.website.trim()
+        : `https://${data.website.trim()}`;
+    }
+    if (badge.regId) payload.r = badge.regId;
+    const jsonBytes = new TextEncoder().encode(JSON.stringify(payload));
+    let binary = '';
+    for (let i = 0; i < jsonBytes.length; i++) {
+      binary += String.fromCharCode(jsonBytes[i]);
+    }
+    const b64url = btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const origin =
+      typeof window !== 'undefined' && /^https?:\/\/localhost/.test(window.location.origin)
+        ? window.location.origin
+        : 'https://kohacon27.cloud.run';
+    return `${origin}/card?d=${b64url}`;
+  }, [badge.name, badge.regId, effectiveOrg, effectiveDept, data.title, fullPhone, data.email, data.website]);
+
   const includedFields = useMemo(() => {
     const items: string[] = [];
     if (effectiveOrg) items.push(isTr ? 'Kurum' : 'Org');
@@ -279,23 +307,23 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
     return items;
   }, [effectiveOrg, effectiveDept, data.title, data.sharePhone, fullPhone, data.shareEmail, data.email, data.shareWebsite, data.website, isTr]);
 
-  // Render inline QR
+  // Render inline QR (direct-add HTTPS URL for universal iOS/Android compatibility)
   useEffect(() => {
     if (!canvasRef.current) return;
-    QRCode.toCanvas(canvasRef.current, vcardText, {
+    QRCode.toCanvas(canvasRef.current, cardShareUrl, {
       width: 220,
       margin: 3,
       errorCorrectionLevel: 'M',
       color: { dark: '#000000', light: '#ffffff' },
     }).catch(() => {});
-  }, [vcardText]);
+  }, [cardShareUrl]);
 
   // Render fullscreen QR + keep screen awake (Wake Lock API)
   useEffect(() => {
     if (!fullscreenOpen) return;
     if (fullCanvasRef.current) {
       const c = fullCanvasRef.current;
-      QRCode.toCanvas(c, vcardText, {
+      QRCode.toCanvas(c, cardShareUrl, {
         width: 720,
         margin: 2,
         errorCorrectionLevel: 'M',
@@ -320,7 +348,7 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
     return () => {
       wakeLock?.release().catch(() => {});
     };
-  }, [fullscreenOpen, vcardText]);
+  }, [fullscreenOpen, cardShareUrl]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -400,12 +428,13 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
       data.sharePhone && fullPhone ? `📞 ${fullPhone}` : '',
       data.shareEmail && data.email.trim() ? `✉️ ${data.email.trim()}` : '',
       data.shareWebsite && data.website.trim() ? `🔗 ${data.website.trim()}` : '',
+      `${isTr ? 'Rehbere ekle:' : 'Add to contacts:'} ${cardShareUrl}`,
       `KohaCon27 İstanbul (${badge.regId})`,
     ].filter(Boolean);
     const shareText = summaryLines.join('\n');
 
     try {
-      const qrDataUrl = await QRCode.toDataURL(vcardText, {
+      const qrDataUrl = await QRCode.toDataURL(cardShareUrl, {
         width: 512,
         margin: 4,
         errorCorrectionLevel: 'M',
