@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import { Contact, Download, Eye, EyeOff, Maximize2, Save, Share2, ShieldCheck, Sun, X } from 'lucide-react';
+import { Contact, Download, Maximize2, Save, Share2, ShieldCheck, Sun, X } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import type { AttendeeBadge, Lang } from '../types';
 
@@ -218,10 +218,10 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
           phone: parsedPhone.local,
           email: String(v.email || ''),
           website: String(v.website || ''),
-          shareDepartment: v.shareDepartment !== false,
-          sharePhone: v.sharePhone !== false,
-          shareEmail: v.shareEmail !== false,
-          shareWebsite: v.shareWebsite !== false,
+          shareDepartment: true,
+          sharePhone: true,
+          shareEmail: true,
+          shareWebsite: true,
         });
       })
       .catch(() => {});
@@ -522,8 +522,8 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
           </h4>
           <p className="text-[11px] text-slate-500">
             {isTr
-              ? 'Varsayılan olarak hiçbir bilgi dolu değildir. Girdiğiniz alanlar QR ve .vcf dosyasına otomatik eklenir; isterseniz “Gizli” yapabilirsiniz.'
-              : 'No data is pre-filled by default. Fields you enter are automatically included in QR & .vcf; toggle to hide anytime.'}
+              ? 'Varsayılan olarak hiçbir bilgi dolu değildir. Girdiğiniz tüm alanlar doğrudan QR ve .vcf dosyasına eklenir; paylaşmak istemediğiniz alanı boş bırakabilirsiniz.'
+              : 'No data is pre-filled by default. Every field you enter is included in your QR & .vcf; leave any field blank to exclude it.'}
           </p>
         </div>
 
@@ -536,39 +536,16 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
           className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs"
         />
 
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <input
-              type="text"
-              maxLength={160}
-              value={data.department}
-              onChange={(e) =>
-                setData((p) => ({ ...p, department: e.target.value }))
-              }
-              placeholder={isTr ? 'Departman / Birim (ör. Kütüphane, BT)' : 'Department / Unit'}
-              className="flex-1 px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs"
-            />
-            <button
-              type="button"
-              onClick={() => setData((p) => ({ ...p, shareDepartment: !p.shareDepartment }))}
-              className={`px-3 py-2.5 rounded-xl border text-[11px] font-bold flex items-center gap-1 shrink-0 transition ${
-                data.shareDepartment
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                  : 'bg-stone-100 text-slate-500 border-stone-200'
-              }`}
-            >
-              {data.shareDepartment ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-              {data.shareDepartment ? (isTr ? 'Açık' : 'Shown') : isTr ? 'Gizli' : 'Hidden'}
-            </button>
-          </div>
-          {data.department.trim() && !data.shareDepartment && (
-            <p className="text-[10px] font-semibold text-amber-700 pl-1">
-              {isTr
-                ? 'Departman girildi ama şu an QR/VCF’te gizli — göstermek için “Gizli” düğmesine basın.'
-                : 'Department entered but currently hidden from QR/VCF — tap “Hidden” to show.'}
-            </p>
-          )}
-        </div>
+        <input
+          type="text"
+          maxLength={160}
+          value={data.department}
+          onChange={(e) =>
+            setData((p) => ({ ...p, department: e.target.value, shareDepartment: true }))
+          }
+          placeholder={isTr ? 'Departman / Birim (ör. Kütüphane, BT)' : 'Department / Unit'}
+          className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs"
+        />
 
         <input
           type="text"
@@ -580,7 +557,7 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
         />
 
         <div className="space-y-1">
-          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+          <div className="flex items-center gap-2">
             <select
               value={phoneCode}
               onChange={(e) => {
@@ -591,12 +568,12 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
                   return {
                     ...p,
                     phone: formatted,
-                    sharePhone: formatted.trim().length > 0 ? true : p.sharePhone,
+                    sharePhone: true,
                   };
                 });
               }}
               aria-label={isTr ? 'Ülke kodu' : 'Country code'}
-              className="px-2.5 py-2.5 rounded-xl border border-stone-200 bg-white text-xs font-semibold shrink-0 max-w-[132px]"
+              className="px-2.5 py-2.5 rounded-xl border border-stone-200 bg-white text-xs font-semibold shrink-0 max-w-[128px]"
             >
               {COUNTRY_CODES.map((c) => (
                 <option key={c.iso} value={c.dial}>
@@ -627,118 +604,53 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
                   return {
                     ...p,
                     phone: formatted,
-                    sharePhone: formatted.trim().length > 0 ? true : false,
+                    sharePhone: true,
                   };
                 });
               }}
               placeholder={getCountryByDial(phoneCode).example}
-              className="flex-1 min-w-[135px] px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs font-mono tracking-wide"
+              className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs font-mono tracking-wide"
             />
-            <button
-              type="button"
-              onClick={() => setData((p) => ({ ...p, sharePhone: !p.sharePhone }))}
-              className={`px-3 py-2.5 rounded-xl border text-[11px] font-bold flex items-center gap-1 shrink-0 transition ${
-                data.sharePhone
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                  : 'bg-stone-100 text-slate-500 border-stone-200'
-              }`}
-            >
-              {data.sharePhone ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-              {data.sharePhone ? (isTr ? 'Açık' : 'Shown') : isTr ? 'Gizli' : 'Hidden'}
-            </button>
           </div>
-          {fullPhone && data.sharePhone && (
+          {fullPhone && (
             <p className="text-[10px] text-slate-500 pl-1 font-mono">
               {isTr ? 'QR & .vcf kaydı:' : 'Saved in QR & .vcf:'}{' '}
               <span className="font-bold text-slate-700">{fullPhone}</span>
             </p>
           )}
-          {data.phone.trim() && !data.sharePhone && (
-            <p className="text-[10px] font-semibold text-amber-700 pl-1">
-              {isTr
-                ? 'Telefon girildi ama şu an QR/VCF’te gizli — göstermek için “Gizli” düğmesine basın.'
-                : 'Phone entered but currently hidden from QR/VCF — tap “Hidden” to show.'}
-            </p>
-          )}
         </div>
 
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <input
-              type="email"
-              maxLength={160}
-              value={data.email}
-              onChange={(e) => {
-                const val = e.target.value;
-                setData((p) => ({
-                  ...p,
-                  email: val,
-                  shareEmail: val.trim().length > 0 ? true : false,
-                }));
-              }}
-              placeholder={isTr ? 'E-posta adresi' : 'Email address'}
-              className="flex-1 px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs"
-            />
-            <button
-              type="button"
-              onClick={() => setData((p) => ({ ...p, shareEmail: !p.shareEmail }))}
-              className={`px-3 py-2.5 rounded-xl border text-[11px] font-bold flex items-center gap-1 shrink-0 transition ${
-                data.shareEmail
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                  : 'bg-stone-100 text-slate-500 border-stone-200'
-              }`}
-            >
-              {data.shareEmail ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-              {data.shareEmail ? (isTr ? 'Açık' : 'Shown') : isTr ? 'Gizli' : 'Hidden'}
-            </button>
-          </div>
-          {data.email.trim() && !data.shareEmail && (
-            <p className="text-[10px] font-semibold text-amber-700 pl-1">
-              {isTr
-                ? 'E-posta girildi ama şu an QR/VCF’te gizli — göstermek için “Gizli” düğmesine basın.'
-                : 'Email entered but currently hidden from QR/VCF — tap “Hidden” to show.'}
-            </p>
-          )}
-        </div>
+        <input
+          type="email"
+          maxLength={160}
+          value={data.email}
+          onChange={(e) => {
+            const val = e.target.value;
+            setData((p) => ({
+              ...p,
+              email: val,
+              shareEmail: true,
+            }));
+          }}
+          placeholder={isTr ? 'E-posta adresi' : 'Email address'}
+          className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs"
+        />
 
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <input
-              type="text"
-              maxLength={240}
-              value={data.website}
-              onChange={(e) => {
-                const val = e.target.value;
-                setData((p) => ({
-                  ...p,
-                  website: val,
-                  shareWebsite: val.trim().length > 0 ? true : false,
-                }));
-              }}
-              placeholder="LinkedIn / GitHub / Web (https://...)"
-              className="flex-1 px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs"
-            />
-            <button
-              type="button"
-              onClick={() => setData((p) => ({ ...p, shareWebsite: !p.shareWebsite }))}
-              className={`px-3 py-2.5 rounded-xl border text-[11px] font-bold flex items-center gap-1 shrink-0 transition ${
-                data.shareWebsite
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                  : 'bg-stone-100 text-slate-500 border-stone-200'
-              }`}
-            >
-              {data.shareWebsite ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-              {data.shareWebsite ? (isTr ? 'Açık' : 'Shown') : isTr ? 'Gizli' : 'Hidden'}
-            </button>
-          </div>
-          {data.website.trim() && !data.shareWebsite && (
-            <p className="text-[10px] font-semibold text-amber-700 pl-1">
-              {isTr
-                ? 'Web sitesi girildi ama şu an QR/VCF’te gizli — göstermek için “Gizli” düğmesine basın.'
-                : 'Website entered but currently hidden from QR/VCF — tap “Hidden” to show.'}
-            </p>
-          )}
-        </div>
+        <input
+          type="text"
+          maxLength={240}
+          value={data.website}
+          onChange={(e) => {
+            const val = e.target.value;
+            setData((p) => ({
+              ...p,
+              website: val,
+              shareWebsite: true,
+            }));
+          }}
+          placeholder="LinkedIn / GitHub / Web (https://...)"
+          className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs"
+        />
 
         <label className="flex items-start gap-2.5 p-3 rounded-xl border border-stone-200 bg-stone-50/70 text-[11px] text-slate-600 cursor-pointer">
           <input
