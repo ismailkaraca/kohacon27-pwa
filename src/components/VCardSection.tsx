@@ -30,84 +30,130 @@ interface CountryCode {
   flag: string;
   dial: string;
   name: string;
+  /** '#' represents a digit; all other characters are auto-inserted separators for UI display only. */
+  pattern: string;
+  example: string;
 }
 
 const COUNTRY_CODES: CountryCode[] = [
-  { iso: 'TR', flag: '🇹🇷', dial: '+90', name: 'Türkiye' },
-  { iso: 'US', flag: '🇺🇸', dial: '+1', name: 'USA / Canada' },
-  { iso: 'GB', flag: '🇬🇧', dial: '+44', name: 'UK' },
-  { iso: 'DE', flag: '🇩🇪', dial: '+49', name: 'Germany' },
-  { iso: 'FR', flag: '🇫🇷', dial: '+33', name: 'France' },
-  { iso: 'NL', flag: '🇳🇱', dial: '+31', name: 'Netherlands' },
-  { iso: 'ES', flag: '🇪🇸', dial: '+34', name: 'Spain' },
-  { iso: 'IT', flag: '🇮🇹', dial: '+39', name: 'Italy' },
-  { iso: 'PL', flag: '🇵🇱', dial: '+48', name: 'Poland' },
-  { iso: 'SE', flag: '🇸🇪', dial: '+46', name: 'Sweden' },
-  { iso: 'NO', flag: '🇳🇴', dial: '+47', name: 'Norway' },
-  { iso: 'FI', flag: '🇫🇮', dial: '+358', name: 'Finland' },
-  { iso: 'DK', flag: '🇩🇰', dial: '+45', name: 'Denmark' },
-  { iso: 'CH', flag: '🇨🇭', dial: '+41', name: 'Switzerland' },
-  { iso: 'AT', flag: '🇦🇹', dial: '+43', name: 'Austria' },
-  { iso: 'BE', flag: '🇧🇪', dial: '+32', name: 'Belgium' },
-  { iso: 'PT', flag: '🇵🇹', dial: '+351', name: 'Portugal' },
-  { iso: 'IE', flag: '🇮🇪', dial: '+353', name: 'Ireland' },
-  { iso: 'CZ', flag: '🇨🇿', dial: '+420', name: 'Czechia' },
-  { iso: 'GR', flag: '🇬🇷', dial: '+30', name: 'Greece' },
-  { iso: 'BG', flag: '🇧🇬', dial: '+359', name: 'Bulgaria' },
-  { iso: 'RO', flag: '🇷🇴', dial: '+40', name: 'Romania' },
-  { iso: 'HU', flag: '🇭🇺', dial: '+36', name: 'Hungary' },
-  { iso: 'AZ', flag: '🇦🇿', dial: '+994', name: 'Azerbaijan' },
-  { iso: 'GE', flag: '🇬🇪', dial: '+995', name: 'Georgia' },
-  { iso: 'UA', flag: '🇺🇦', dial: '+380', name: 'Ukraine' },
-  { iso: 'RU', flag: '🇷🇺', dial: '+7', name: 'Russia / KZ' },
-  { iso: 'NZ', flag: '🇳🇿', dial: '+64', name: 'New Zealand' },
-  { iso: 'AU', flag: '🇦🇺', dial: '+61', name: 'Australia' },
-  { iso: 'JP', flag: '🇯🇵', dial: '+81', name: 'Japan' },
-  { iso: 'KR', flag: '🇰🇷', dial: '+82', name: 'South Korea' },
-  { iso: 'CN', flag: '🇨🇳', dial: '+86', name: 'China' },
-  { iso: 'IN', flag: '🇮🇳', dial: '+91', name: 'India' },
-  { iso: 'PK', flag: '🇵🇰', dial: '+92', name: 'Pakistan' },
-  { iso: 'SG', flag: '🇸🇬', dial: '+65', name: 'Singapore' },
-  { iso: 'MY', flag: '🇲🇾', dial: '+60', name: 'Malaysia' },
-  { iso: 'ID', flag: '🇮🇩', dial: '+62', name: 'Indonesia' },
-  { iso: 'PH', flag: '🇵🇭', dial: '+63', name: 'Philippines' },
-  { iso: 'AE', flag: '🇦🇪', dial: '+971', name: 'UAE' },
-  { iso: 'SA', flag: '🇸🇦', dial: '+966', name: 'Saudi Arabia' },
-  { iso: 'QA', flag: '🇶🇦', dial: '+974', name: 'Qatar' },
-  { iso: 'EG', flag: '🇪🇬', dial: '+20', name: 'Egypt' },
-  { iso: 'MA', flag: '🇲🇦', dial: '+212', name: 'Morocco' },
-  { iso: 'ZA', flag: '🇿🇦', dial: '+27', name: 'South Africa' },
-  { iso: 'KE', flag: '🇰🇪', dial: '+254', name: 'Kenya' },
-  { iso: 'NG', flag: '🇳🇬', dial: '+234', name: 'Nigeria' },
-  { iso: 'BR', flag: '🇧🇷', dial: '+55', name: 'Brazil' },
-  { iso: 'AR', flag: '🇦🇷', dial: '+54', name: 'Argentina' },
-  { iso: 'MX', flag: '🇲🇽', dial: '+52', name: 'Mexico' },
-  { iso: 'CL', flag: '🇨🇱', dial: '+56', name: 'Chile' },
-  { iso: 'CO', flag: '🇨🇴', dial: '+57', name: 'Colombia' },
+  { iso: 'TR', flag: '🇹🇷', dial: '+90', name: 'Türkiye', pattern: '(###) ###-##-##', example: '(542) 567-89-06' },
+  { iso: 'US', flag: '🇺🇸', dial: '+1', name: 'USA / Canada', pattern: '(###) ###-####', example: '(555) 123-4567' },
+  { iso: 'GB', flag: '🇬🇧', dial: '+44', name: 'UK', pattern: '#### ######', example: '7911 123456' },
+  { iso: 'DE', flag: '🇩🇪', dial: '+49', name: 'Germany', pattern: '### #### ####', example: '151 2345 6789' },
+  { iso: 'FR', flag: '🇫🇷', dial: '+33', name: 'France', pattern: '# ## ## ## ##', example: '6 12 34 56 78' },
+  { iso: 'NL', flag: '🇳🇱', dial: '+31', name: 'Netherlands', pattern: '# #### ####', example: '6 1234 5678' },
+  { iso: 'ES', flag: '🇪🇸', dial: '+34', name: 'Spain', pattern: '### ### ###', example: '612 345 678' },
+  { iso: 'IT', flag: '🇮🇹', dial: '+39', name: 'Italy', pattern: '### ### ####', example: '312 345 6789' },
+  { iso: 'PL', flag: '🇵🇱', dial: '+48', name: 'Poland', pattern: '### ### ###', example: '501 234 567' },
+  { iso: 'SE', flag: '🇸🇪', dial: '+46', name: 'Sweden', pattern: '##-### ## ##', example: '70-123 45 67' },
+  { iso: 'NO', flag: '🇳🇴', dial: '+47', name: 'Norway', pattern: '### ## ###', example: '412 34 567' },
+  { iso: 'FI', flag: '🇫🇮', dial: '+358', name: 'Finland', pattern: '## ### ####', example: '40 123 4567' },
+  { iso: 'DK', flag: '🇩🇰', dial: '+45', name: 'Denmark', pattern: '## ## ## ##', example: '20 12 34 56' },
+  { iso: 'CH', flag: '🇨🇭', dial: '+41', name: 'Switzerland', pattern: '## ### ## ##', example: '79 123 45 67' },
+  { iso: 'AT', flag: '🇦🇹', dial: '+43', name: 'Austria', pattern: '### #######', example: '664 1234567' },
+  { iso: 'BE', flag: '🇧🇪', dial: '+32', name: 'Belgium', pattern: '### ## ## ##', example: '470 12 34 56' },
+  { iso: 'PT', flag: '🇵🇹', dial: '+351', name: 'Portugal', pattern: '### ### ###', example: '912 345 678' },
+  { iso: 'IE', flag: '🇮🇪', dial: '+353', name: 'Ireland', pattern: '## ### ####', example: '85 123 4567' },
+  { iso: 'CZ', flag: '🇨🇿', dial: '+420', name: 'Czechia', pattern: '### ### ###', example: '601 123 456' },
+  { iso: 'GR', flag: '🇬🇷', dial: '+30', name: 'Greece', pattern: '### ### ####', example: '691 234 5678' },
+  { iso: 'BG', flag: '🇧🇬', dial: '+359', name: 'Bulgaria', pattern: '## ### ####', example: '88 123 4567' },
+  { iso: 'RO', flag: '🇷🇴', dial: '+40', name: 'Romania', pattern: '### ### ###', example: '712 345 678' },
+  { iso: 'HU', flag: '🇭🇺', dial: '+36', name: 'Hungary', pattern: '## ### ####', example: '20 123 4567' },
+  { iso: 'AZ', flag: '🇦🇿', dial: '+994', name: 'Azerbaijan', pattern: '(##) ###-##-##', example: '(50) 123-45-67' },
+  { iso: 'GE', flag: '🇬🇪', dial: '+995', name: 'Georgia', pattern: '### ##-##-##', example: '599 12-34-56' },
+  { iso: 'UA', flag: '🇺🇦', dial: '+380', name: 'Ukraine', pattern: '(##) ###-##-##', example: '(50) 123-45-67' },
+  { iso: 'RU', flag: '🇷🇺', dial: '+7', name: 'Russia / KZ', pattern: '(###) ###-##-##', example: '(912) 345-67-89' },
+  { iso: 'NZ', flag: '🇳🇿', dial: '+64', name: 'New Zealand', pattern: '## ### ####', example: '21 123 4567' },
+  { iso: 'AU', flag: '🇦🇺', dial: '+61', name: 'Australia', pattern: '### ### ###', example: '412 345 678' },
+  { iso: 'JP', flag: '🇯🇵', dial: '+81', name: 'Japan', pattern: '##-####-####', example: '90-1234-5678' },
+  { iso: 'KR', flag: '🇰🇷', dial: '+82', name: 'South Korea', pattern: '##-####-####', example: '10-1234-5678' },
+  { iso: 'CN', flag: '🇨🇳', dial: '+86', name: 'China', pattern: '### #### ####', example: '138 1234 5678' },
+  { iso: 'IN', flag: '🇮🇳', dial: '+91', name: 'India', pattern: '##### #####', example: '98765 43210' },
+  { iso: 'PK', flag: '🇵🇰', dial: '+92', name: 'Pakistan', pattern: '### #######', example: '300 1234567' },
+  { iso: 'SG', flag: '🇸🇬', dial: '+65', name: 'Singapore', pattern: '#### ####', example: '8123 4567' },
+  { iso: 'MY', flag: '🇲🇾', dial: '+60', name: 'Malaysia', pattern: '##-### ####', example: '12-345 6789' },
+  { iso: 'ID', flag: '🇮🇩', dial: '+62', name: 'Indonesia', pattern: '###-####-####', example: '812-3456-7890' },
+  { iso: 'PH', flag: '🇵🇭', dial: '+63', name: 'Philippines', pattern: '### ### ####', example: '917 123 4567' },
+  { iso: 'AE', flag: '🇦🇪', dial: '+971', name: 'UAE', pattern: '## ### ####', example: '50 123 4567' },
+  { iso: 'SA', flag: '🇸🇦', dial: '+966', name: 'Saudi Arabia', pattern: '## ### ####', example: '50 123 4567' },
+  { iso: 'QA', flag: '🇶🇦', dial: '+974', name: 'Qatar', pattern: '#### ####', example: '3312 3456' },
+  { iso: 'EG', flag: '🇪🇬', dial: '+20', name: 'Egypt', pattern: '## #### ####', example: '10 1234 5678' },
+  { iso: 'MA', flag: '🇲🇦', dial: '+212', name: 'Morocco', pattern: '###-######', example: '612-345678' },
+  { iso: 'ZA', flag: '🇿🇦', dial: '+27', name: 'South Africa', pattern: '## ### ####', example: '82 123 4567' },
+  { iso: 'KE', flag: '🇰🇪', dial: '+254', name: 'Kenya', pattern: '### ######', example: '712 345678' },
+  { iso: 'NG', flag: '🇳🇬', dial: '+234', name: 'Nigeria', pattern: '### ### ####', example: '802 123 4567' },
+  { iso: 'BR', flag: '🇧🇷', dial: '+55', name: 'Brazil', pattern: '(##) #####-####', example: '(11) 98765-4321' },
+  { iso: 'AR', flag: '🇦🇷', dial: '+54', name: 'Argentina', pattern: '## ####-####', example: '11 1234-5678' },
+  { iso: 'MX', flag: '🇲🇽', dial: '+52', name: 'Mexico', pattern: '## #### ####', example: '55 1234 5678' },
+  { iso: 'CL', flag: '🇨🇱', dial: '+56', name: 'Chile', pattern: '# #### ####', example: '9 1234 5678' },
+  { iso: 'CO', flag: '🇨🇴', dial: '+57', name: 'Colombia', pattern: '### ### ####', example: '300 123 4567' },
 ];
 
 const SORTED_DIALS = [...COUNTRY_CODES].sort((a, b) => b.dial.length - a.dial.length);
+
+function getCountryByDial(dial: string): CountryCode {
+  return COUNTRY_CODES.find((c) => c.dial === dial) || COUNTRY_CODES[0];
+}
+
+/**
+ * Formats national digits visually for the UI using the selected country's pattern.
+ * Example (+90): "5425678906" -> "(542) 567-89-06"
+ * Never used in vCard / QR / storage; those always receive clean E.164 via composePhone().
+ */
+function formatPhoneDisplay(dial: string, raw: string): string {
+  let digits = raw.replace(/[^\d]/g, '');
+  const dialDigits = dial.replace(/[^\d]/g, '');
+  if (raw.trim().startsWith('+') && digits.startsWith(dialDigits)) {
+    digits = digits.slice(dialDigits.length);
+  }
+  digits = digits.replace(/^0+/, '');
+  if (!digits) return '';
+
+  const pattern = getCountryByDial(dial).pattern;
+  const maxPatternDigits = (pattern.match(/#/g) || []).length;
+  let out = '';
+  let di = 0;
+
+  for (let pi = 0; pi < pattern.length && di < digits.length; pi++) {
+    const ch = pattern[pi];
+    if (ch === '#') {
+      out += digits[di++];
+    } else {
+      out += ch;
+    }
+  }
+  // If user enters extra digits beyond the common mobile pattern, append them spaced cleanly
+  if (di < digits.length) {
+    const extra = digits.slice(di, maxPatternDigits + 4);
+    if (extra) out += ` ${extra}`;
+  }
+  return out;
+}
 
 function splitPhone(raw: string): { dial: string; local: string } {
   const cleaned = raw.trim();
   if (!cleaned) return { dial: '+90', local: '' };
   if (cleaned.startsWith('+')) {
-    const compact = cleaned.replace(/\s+/g, '');
+    const compact = cleaned.replace(/[^\d+]/g, '');
     const match = SORTED_DIALS.find((c) => compact.startsWith(c.dial));
     if (match) {
       return {
         dial: match.dial,
-        local: compact.slice(match.dial.length).replace(/^0+/, ''),
+        local: formatPhoneDisplay(match.dial, compact.slice(match.dial.length)),
       };
     }
   }
-  return { dial: '+90', local: cleaned };
+  return { dial: '+90', local: formatPhoneDisplay('+90', cleaned) };
 }
 
+/** Produces clean E.164 format (e.g. "+905425678906") for QR, .vcf, and storage. */
 function composePhone(dial: string, local: string): string {
   const raw = local.trim();
   if (!raw) return '';
-  if (raw.startsWith('+')) return raw.replace(/\s+/g, '');
+  if (raw.startsWith('+')) {
+    const digitsOnly = raw.replace(/[^\d]/g, '');
+    return digitsOnly ? `+${digitsOnly}` : '';
+  }
   const digits = raw.replace(/[^\d]/g, '').replace(/^0+/, '');
   if (!digits) return '';
   return `${dial}${digits}`;
@@ -219,7 +265,7 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
     }
     lines.push(`NOTE:KohaCon27 Istanbul (${badge.regId})`);
     lines.push('END:VCARD');
-    return lines.join('\r\n');
+    return `${lines.join('\r\n')}\r\n`;
   }, [badge.name, badge.regId, effectiveOrg, effectiveDept, fullPhone, data]);
 
   const includedFields = useMemo(() => {
@@ -538,8 +584,16 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
             <select
               value={phoneCode}
               onChange={(e) => {
-                setPhoneCode(e.target.value);
-                if (data.phone.trim()) setData((p) => ({ ...p, sharePhone: true }));
+                const nextDial = e.target.value;
+                setPhoneCode(nextDial);
+                setData((p) => {
+                  const formatted = formatPhoneDisplay(nextDial, p.phone);
+                  return {
+                    ...p,
+                    phone: formatted,
+                    sharePhone: formatted.trim().length > 0 ? true : p.sharePhone,
+                  };
+                });
               }}
               aria-label={isTr ? 'Ülke kodu' : 'Country code'}
               className="px-2.5 py-2.5 rounded-xl border border-stone-200 bg-white text-xs font-semibold shrink-0 max-w-[132px]"
@@ -552,18 +606,33 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
             </select>
             <input
               type="tel"
+              inputMode="tel"
               maxLength={32}
               value={data.phone}
               onChange={(e) => {
-                const val = e.target.value;
-                setData((p) => ({
-                  ...p,
-                  phone: val,
-                  sharePhone: val.trim().length > 0 ? true : false,
-                }));
+                const rawVal = e.target.value;
+                setData((p) => {
+                  const prevDigits = p.phone.replace(/[^\d]/g, '');
+                  const nextDigitsRaw = rawVal.replace(/[^\d]/g, '');
+                  let nextInput = rawVal;
+                  // Make deleting across auto-inserted separators (), -, or spaces feel effortless
+                  if (
+                    rawVal.length < p.phone.length &&
+                    nextDigitsRaw === prevDigits &&
+                    prevDigits.length > 0
+                  ) {
+                    nextInput = prevDigits.slice(0, -1);
+                  }
+                  const formatted = formatPhoneDisplay(phoneCode, nextInput);
+                  return {
+                    ...p,
+                    phone: formatted,
+                    sharePhone: formatted.trim().length > 0 ? true : false,
+                  };
+                });
               }}
-              placeholder={isTr ? '5xx xxx xx xx' : 'Phone number'}
-              className="flex-1 min-w-[120px] px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs"
+              placeholder={getCountryByDial(phoneCode).example}
+              className="flex-1 min-w-[135px] px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs font-mono tracking-wide"
             />
             <button
               type="button"
@@ -578,6 +647,12 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
               {data.sharePhone ? (isTr ? 'Açık' : 'Shown') : isTr ? 'Gizli' : 'Hidden'}
             </button>
           </div>
+          {fullPhone && data.sharePhone && (
+            <p className="text-[10px] text-slate-500 pl-1 font-mono">
+              {isTr ? 'QR & .vcf kaydı:' : 'Saved in QR & .vcf:'}{' '}
+              <span className="font-bold text-slate-700">{fullPhone}</span>
+            </p>
+          )}
           {data.phone.trim() && !data.sharePhone && (
             <p className="text-[10px] font-semibold text-amber-700 pl-1">
               {isTr
