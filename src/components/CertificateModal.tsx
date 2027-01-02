@@ -486,53 +486,306 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
+const CERT_I18N: Record<
+  Lang,
+  {
+    skills: string[];
+    mediaTitle: (cat: string) => string;
+    mediaDesc: (official: string, verify: string) => string;
+    caption: (cat: string, verify: string, official: string, site: string) => string;
+    title: string;
+    subtitle: string;
+    verify: string;
+    savePng: string;
+    savePdf: string;
+    generating: string;
+    previewBanner: string;
+    sharePanelTitle: string;
+    liAdd: string;
+    liPost: string;
+    igPost: string;
+    igStory: string;
+    captionLabel: string;
+    copyText: string;
+    skillsTitle: string;
+    copyAll: string;
+    mediaTitleLabel: string;
+    dlMediaPng: string;
+    verifyLinkBtn: string;
+    titleDescBtn: string;
+    liHint: string;
+    popupTitle: string;
+    popupOpened: string;
+    popupCountdown: (s: number) => string;
+    popupAutoTitle: string;
+    popupAutoBody: string;
+    popupManualTitle: string;
+    popupManualBody: string;
+    openLiNow: string;
+    close: string;
+  }
+> = {
+  tr: {
+    skills: [
+      'Koha ILS',
+      'Açık Kaynak Yazılım',
+      'Kütüphane Otomasyonu',
+      'Kütüphanecilik',
+      'Bilgi ve Belge Yönetimi',
+      'Kataloglama ve Üstveri',
+    ],
+    mediaTitle: (cat) => `KohaCon27 İstanbul Katılım Sertifikası (${cat})`,
+    mediaDesc: (o, v) => `23–27 Ağustos 2027 • Rami Kütüphanesi, İstanbul. Resmi site: ${o} • Doğrulama: ${v}`,
+    caption: (cat, v, o, s) =>
+      `🎉 23–27 Ağustos 2027 tarihlerinde Rami Kütüphanesi'nde düzenlenen KohaCon27 İstanbul Konferansı ve Hackfest etkinliklerine "${cat}" olarak katıldım!\n\n✅ Sertifikamı doğrula: ${v}\n🏛️ Resmi site: ${o}\n📱 Etkinlik uygulaması: ${s}\n\n#KohaCon27 #KohaCon27Istanbul #KohaILS #RamiKütüphanesi #AçıkKaynak #Kütüphane`,
+    title: 'Katılım Sertifikası (Yatay A4 • TR/EN)',
+    subtitle: 'PDF/PNG çıktı, LinkedIn profil ekleme ve Instagram gönderi/hikâye paylaşımı',
+    verify: 'Doğrula',
+    savePng: 'PNG İndir',
+    savePdf: 'Yatay A4 PDF',
+    generating: 'Hazırlanıyor...',
+    previewBanner:
+      'Önizleme modu: Konferans girişinde QR yaka kartınız okutulduğunda doğrulama sayfasında “Giriş Onaylandı” olarak görünecektir.',
+    sharePanelTitle: 'LinkedIn Profiline Ekle & Sosyal Medyada Paylaş',
+    liAdd: 'LinkedIn Profiline Ekle',
+    liPost: 'LinkedIn’de Paylaş',
+    igPost: 'Instagram Gönderi (1:1)',
+    igStory: 'Instagram Hikâye (9:16)',
+    captionLabel: 'Paylaşım Metni (Herhangi bir paylaşım butonuna basınca otomatik kopyalanır)',
+    copyText: 'Metni Kopyala',
+    skillsTitle: 'LinkedIn Yetenekler (Skills)',
+    copyAll: 'Tümünü Kopyala',
+    mediaTitleLabel: 'LinkedIn Medya & Resmi Site',
+    dlMediaPng: 'Medya Görseli İndir (PNG)',
+    verifyLinkBtn: 'Doğrulama Linki',
+    titleDescBtn: 'Başlık & Açıklama',
+    liHint:
+      'LinkedIn güvenlik gereği Medya ve Yetenekler alanlarını URL ile otomatik doldurmaz; yukarıdaki butonlarla kopyalayıp ilgili alana yapıştırabilirsiniz.',
+    popupTitle: 'LinkedIn’e Yönlendiriliyorsunuz',
+    popupOpened: 'LinkedIn yeni sekmede açıldı',
+    popupCountdown: (s) => `${s} saniye içinde otomatik açılacak…`,
+    popupAutoTitle: '✅ Otomatik Aktarılan Bilgiler:',
+    popupAutoBody:
+      'Sertifika adı, veren kurum (KohaCon27 İstanbul), tarih (Ağustos 2027), doğrulama kodu ve doğrulama linki LinkedIn’e otomatik aktarılır.',
+    popupManualTitle: 'ℹ️ Elle Eklenecek Alanlar (Medya & Yetenekler):',
+    popupManualBody:
+      'LinkedIn, Medya ve Yetenekler alanlarını dış bağlantı ile otomatik doldurmaz. İsterseniz bu sayfaya geri dönüp aşağıdaki butonlarla sertifika görselini indirebilir ve önerilen yetenekleri kopyalayabilirsiniz.',
+    openLiNow: 'Şimdi LinkedIn’e Git',
+    close: 'Kapat',
+  },
+  en: {
+    skills: [
+      'Koha ILS',
+      'Open Source Software',
+      'Library Automation',
+      'Librarianship',
+      'Information Management',
+      'Metadata & Cataloging',
+    ],
+    mediaTitle: (cat) => `KohaCon27 İstanbul Certificate of Participation (${cat})`,
+    mediaDesc: (o, v) => `23–27 August 2027 • Rami Library, İstanbul. Official site: ${o} • Verify: ${v}`,
+    caption: (cat, v, o, s) =>
+      `🎉 Proud to participate as "${cat}" at KohaCon27 İstanbul Conference & Hackfest hosted at Rami Library (23–27 August 2027)!\n\n✅ Verify my certificate: ${v}\n🏛️ Official site: ${o}\n📱 Event app: ${s}\n\n#KohaCon27 #KohaCon27Istanbul #KohaILS #RamiLibrary #OpenSource #Libraries`,
+    title: 'Certificate of Attendance (Landscape A4 • TR/EN)',
+    subtitle: 'PDF/PNG export, LinkedIn profile credential & Instagram post/story sharing',
+    verify: 'Verify',
+    savePng: 'Save PNG',
+    savePdf: 'Landscape A4 PDF',
+    generating: 'Generating...',
+    previewBanner:
+      'Preview mode: After your QR badge is scanned at check-in, the verification page will display “Verified”.',
+    sharePanelTitle: 'Add to LinkedIn Profile & Share on Social Media',
+    liAdd: 'Add to LinkedIn',
+    liPost: 'Share on LinkedIn',
+    igPost: 'Instagram Post (1:1)',
+    igStory: 'Instagram Story (9:16)',
+    captionLabel: 'Share Caption (auto-copied whenever you tap any share button)',
+    copyText: 'Copy Text',
+    skillsTitle: 'LinkedIn Skills',
+    copyAll: 'Copy All',
+    mediaTitleLabel: 'LinkedIn Media & Official Site',
+    dlMediaPng: 'Download Media (PNG)',
+    verifyLinkBtn: 'Verify Link',
+    titleDescBtn: 'Title & Description',
+    liHint: 'LinkedIn does not pre-fill Media or Skills via URL; copy them above and paste into the dialog.',
+    popupTitle: 'Redirecting to LinkedIn',
+    popupOpened: 'LinkedIn opened in a new tab',
+    popupCountdown: (s) => `Opening automatically in ${s}s…`,
+    popupAutoTitle: '✅ Pre-Filled Automatically:',
+    popupAutoBody:
+      'Certificate name, issuing org (KohaCon27 İstanbul), date (August 2027), credential ID, and verification URL are pre-filled automatically.',
+    popupManualTitle: 'ℹ️ Add Manually (Media & Skills):',
+    popupManualBody:
+      'LinkedIn does not auto-fill Media or Skills via URL. Return to this page anytime to download the certificate PNG and copy suggested skills below.',
+    openLiNow: 'Open LinkedIn Now',
+    close: 'Close',
+  },
+  fr: {
+    skills: [
+      'Koha ILS',
+      'Logiciel libre',
+      'Automatisation de bibliothèque',
+      'Bibliothéconomie',
+      'Gestion de l’information',
+      'Métadonnées & Catalogage',
+    ],
+    mediaTitle: (cat) => `Certificat de participation KohaCon27 İstanbul (${cat})`,
+    mediaDesc: (o, v) => `23–27 août 2027 • Bibliothèque Rami, İstanbul. Site officiel : ${o} • Vérifier : ${v}`,
+    caption: (cat, v, o, s) =>
+      `🎉 Ravi(e) de participer en tant que "${cat}" à KohaCon27 İstanbul à la Bibliothèque Rami (23–27 août 2027) !\n\n✅ Vérifier mon certificat : ${v}\n🏛️ Site officiel : ${o}\n📱 Application : ${s}\n\n#KohaCon27 #KohaCon27Istanbul #KohaILS #RamiLibrary #OpenSource #Bibliothèques`,
+    title: 'Certificat de participation (A4 Paysage • TR/EN)',
+    subtitle: 'Export PDF/PNG, ajout LinkedIn et partage Instagram',
+    verify: 'Vérifier',
+    savePng: 'Enregistrer PNG',
+    savePdf: 'PDF A4 Paysage',
+    generating: 'Génération...',
+    previewBanner:
+      'Mode aperçu : la vérification affichera « Confirmé » après le scan de votre badge.',
+    sharePanelTitle: 'Ajouter sur LinkedIn & Partager sur les réseaux',
+    liAdd: 'Ajouter sur LinkedIn',
+    liPost: 'Partager sur LinkedIn',
+    igPost: 'Post Instagram (1:1)',
+    igStory: 'Story Instagram (9:16)',
+    captionLabel: 'Texte de partage (copié automatiquement à chaque clic)',
+    copyText: 'Copier le texte',
+    skillsTitle: 'Compétences LinkedIn (Skills)',
+    copyAll: 'Tout copier',
+    mediaTitleLabel: 'Média LinkedIn & Site officiel',
+    dlMediaPng: 'Télécharger Média (PNG)',
+    verifyLinkBtn: 'Lien de vérification',
+    titleDescBtn: 'Titre & Description',
+    liHint:
+      'LinkedIn ne préremplit pas les champs Média et Compétences via URL ; copiez-les ci-dessus et collez-les dans la fenêtre.',
+    popupTitle: 'Redirection vers LinkedIn',
+    popupOpened: 'LinkedIn ouvert dans un nouvel onglet',
+    popupCountdown: (s) => `Ouverture automatique dans ${s}s…`,
+    popupAutoTitle: '✅ Prérempli automatiquement :',
+    popupAutoBody:
+      'Le nom du certificat, l’organisme (KohaCon27 İstanbul), la date (août 2027), le code et le lien de vérification sont transmis automatiquement.',
+    popupManualTitle: 'ℹ️ À ajouter manuellement (Média & Compétences) :',
+    popupManualBody:
+      'LinkedIn ne remplit pas Média ni Compétences via URL. Revenez sur cette page pour télécharger le PNG et copier les compétences.',
+    openLiNow: 'Ouvrir LinkedIn maintenant',
+    close: 'Fermer',
+  },
+  de: {
+    skills: [
+      'Koha ILS',
+      'Open-Source-Software',
+      'Bibliotheksautomatisierung',
+      'Bibliothekswesen',
+      'Informationsmanagement',
+      'Metadaten & Katalogisierung',
+    ],
+    mediaTitle: (cat) => `KohaCon27 İstanbul Teilnahmezertifikat (${cat})`,
+    mediaDesc: (o, v) => `23.–27. August 2027 • Rami-Bibliothek, İstanbul. Offizielle Seite: ${o} • Prüfen: ${v}`,
+    caption: (cat, v, o, s) =>
+      `🎉 Ich nehme als "${cat}" an der KohaCon27 İstanbul Konferenz & Hackfest in der Rami-Bibliothek (23.–27. August 2027) teil!\n\n✅ Zertifikat prüfen: ${v}\n🏛️ Offizielle Website: ${o}\n📱 Event-App: ${s}\n\n#KohaCon27 #KohaCon27Istanbul #KohaILS #RamiLibrary #OpenSource #Bibliotheken`,
+    title: 'Teilnahmezertifikat (A4 Querformat • TR/EN)',
+    subtitle: 'PDF/PNG-Export, LinkedIn-Profil & Instagram-Sharing',
+    verify: 'Prüfen',
+    savePng: 'PNG speichern',
+    savePdf: 'A4 Querformat PDF',
+    generating: 'Wird erstellt...',
+    previewBanner:
+      'Vorschaumodus: Nach dem Scan Ihres Ausweises wird auf der Prüfseite „Bestätigt“ angezeigt.',
+    sharePanelTitle: 'Zu LinkedIn hinzufügen & auf Social Media teilen',
+    liAdd: 'Zu LinkedIn hinzufügen',
+    liPost: 'Auf LinkedIn teilen',
+    igPost: 'Instagram-Post (1:1)',
+    igStory: 'Instagram-Story (9:16)',
+    captionLabel: 'Beitragstext (wird beim Klick automatisch kopiert)',
+    copyText: 'Text kopieren',
+    skillsTitle: 'LinkedIn-Kenntnisse (Skills)',
+    copyAll: 'Alle kopieren',
+    mediaTitleLabel: 'LinkedIn-Medien & Offizielle Website',
+    dlMediaPng: 'Medienbild (PNG)',
+    verifyLinkBtn: 'Prüflink',
+    titleDescBtn: 'Titel & Beschreibung',
+    liHint:
+      'LinkedIn füllt Medien und Kenntnisse nicht per URL aus; kopieren Sie sie oben und fügen Sie sie im Dialog ein.',
+    popupTitle: 'Weiterleitung zu LinkedIn',
+    popupOpened: 'LinkedIn in neuem Tab geöffnet',
+    popupCountdown: (s) => `Automatische Öffnung in ${s} Sek.…`,
+    popupAutoTitle: '✅ Automatisch ausgefüllt:',
+    popupAutoBody:
+      'Zertifikatsname, Aussteller (KohaCon27 İstanbul), Datum (August 2027), Code und Prüflink werden automatisch übertragen.',
+    popupManualTitle: 'ℹ️ Manuell hinzufügen (Medien & Kenntnisse):',
+    popupManualBody:
+      'LinkedIn füllt Medien und Kenntnisse nicht per URL aus. Kehren Sie jederzeit zurück, um das PNG zu laden und Kenntnisse zu kopieren.',
+    openLiNow: 'Jetzt LinkedIn öffnen',
+    close: 'Schließen',
+  },
+  mi: {
+    skills: [
+      'Koha ILS',
+      'Pūmanawa Puna Tuwhera',
+      'Aunoa Whare Pukapuka',
+      'Mātauranga Whare Pukapuka',
+      'Whakahaere Mōhiohio',
+      'Raraunga & Kātara',
+    ],
+    mediaTitle: (cat) => `Tiwhikete Whakauru KohaCon27 İstanbul (${cat})`,
+    mediaDesc: (o, v) => `23–27 Ākuhata 2027 • Whare Pukapuka o Rami, İstanbul. Pae whaimana: ${o} • Manatoko: ${v}`,
+    caption: (cat, v, o, s) =>
+      `🎉 E hari ana ki te whai wāhi hei "${cat}" ki KohaCon27 İstanbul i te Whare Pukapuka o Rami (23–27 Ākuhata 2027)!\n\n✅ Manatoko tōku tiwhikete: ${v}\n🏛️ Pae whaimana: ${o}\n📱 Taupānga: ${s}\n\n#KohaCon27 #KohaCon27Istanbul #KohaILS #RamiLibrary #OpenSource #Libraries`,
+    title: 'Tiwhikete Whakauru (A4 Whakapae • TR/EN)',
+    subtitle: 'PDF/PNG, LinkedIn me Instagram',
+    verify: 'Manatoko',
+    savePng: 'Tiaki PNG',
+    savePdf: 'PDF A4 Whakapae',
+    generating: 'E waihanga ana...',
+    previewBanner:
+      'Aratau arokite: ka whakaatuhia «Kua Whakaaetia» i muri i te karapa o tō kāri.',
+    sharePanelTitle: 'Tāpiri ki LinkedIn & Tohatoha',
+    liAdd: 'Tāpiri ki LinkedIn',
+    liPost: 'Tohatoha ki LinkedIn',
+    igPost: 'Pou Instagram (1:1)',
+    igStory: 'Kōrero Instagram (9:16)',
+    captionLabel: 'Kupu tohatoha (ka tāruatia aunoatia ina pāwhiria)',
+    copyText: 'Tārua Kupu',
+    skillsTitle: 'Ngā Pūkenga LinkedIn (Skills)',
+    copyAll: 'Tārua Katoa',
+    mediaTitleLabel: 'Pāpāho LinkedIn & Pae Whaimana',
+    dlMediaPng: 'Tikiake PNG',
+    verifyLinkBtn: 'Hononga Manatoko',
+    titleDescBtn: 'Taitara & Whakaahuatanga',
+    liHint:
+      'Kāore a LinkedIn e whakakī aunoa i te Pāpāho me ngā Pūkenga mā te URL; tāruatia i runga nei.',
+    popupTitle: 'E whakawhiti ana ki LinkedIn',
+    popupOpened: 'Kua huakina a LinkedIn i tētahi ripa hou',
+    popupCountdown: (s) => `Ka huaki aunoa i roto i te ${s} hēkona…`,
+    popupAutoTitle: '✅ Kua whakakīa aunoatia:',
+    popupAutoBody:
+      'Ko te ingoa tiwhikete, te whakahaere (KohaCon27 İstanbul), te rā (Ākuhata 2027), te waehere me te hononga manatoko ka whakakīa aunoatia.',
+    popupManualTitle: 'ℹ️ Tāpiri ā-ringa (Pāpāho & Pūkenga):',
+    popupManualBody:
+      'Kāore a LinkedIn e whakakī aunoa i te Pāpāho me ngā Pūkenga. Hoki mai ki konei hei tikiake PNG me te tārua pūkenga.',
+    openLiNow: 'Huaki LinkedIn Ināianei',
+    close: 'Kati',
+  },
+};
+
 export const CertificateModal: React.FC<CertificateModalProps> = ({
   badge,
   lang,
   hasCheckIn,
   onClose,
 }) => {
-  const isTr = lang === 'tr';
+  const c = CERT_I18N[lang] || CERT_I18N.en;
   const qrCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const verifyUrl = `https://kohacon27.cloud.run/verify?code=${encodeURIComponent(badge.regId)}`;
   const siteUrl = 'https://kohacon27.cloud.run';
   const officialSiteUrl = 'https://kohacon27.ktb.gov.tr/';
 
-  const linkedInSkills = useMemo(
-    () =>
-      isTr
-        ? [
-            'Koha ILS',
-            'Açık Kaynak Yazılım',
-            'Kütüphane Otomasyonu',
-            'Kütüphanecilik',
-            'Bilgi ve Belge Yönetimi',
-            'Kataloglama ve Üstveri',
-          ]
-        : [
-            'Koha ILS',
-            'Open Source Software',
-            'Library Automation',
-            'Librarianship',
-            'Information Management',
-            'Metadata & Cataloging',
-          ],
-    [isTr]
+  const linkedInSkills = c.skills;
+  const mediaTitle = c.mediaTitle(badge.badgeCategory);
+  const mediaDesc = c.mediaDesc(officialSiteUrl, verifyUrl);
+
+  const defaultCaption = useMemo(
+    () => c.caption(badge.badgeCategory, verifyUrl, officialSiteUrl, siteUrl),
+    [c, badge.badgeCategory, verifyUrl]
   );
-
-  const mediaTitle = isTr
-    ? `KohaCon27 İstanbul Katılım Sertifikası (${badge.badgeCategory})`
-    : `KohaCon27 İstanbul Certificate of Participation (${badge.badgeCategory})`;
-  const mediaDesc = isTr
-    ? `23–27 Ağustos 2027 • Rami Kütüphanesi, İstanbul. Resmi site: ${officialSiteUrl} • Doğrulama: ${verifyUrl}`
-    : `23–27 August 2027 • Rami Library, İstanbul. Official site: ${officialSiteUrl} • Verify: ${verifyUrl}`;
-
-  const defaultCaption = useMemo(() => {
-    if (isTr) {
-      return `🎉 23–27 Ağustos 2027 tarihlerinde Rami Kütüphanesi'nde düzenlenen KohaCon27 İstanbul Konferansı ve Hackfest etkinliklerine "${badge.badgeCategory}" olarak katıldım!\n\n✅ Sertifikamı doğrula: ${verifyUrl}\n🏛️ Resmi site: ${officialSiteUrl}\n📱 Etkinlik uygulaması: ${siteUrl}\n\n#KohaCon27 #KohaCon27Istanbul #KohaILS #RamiKütüphanesi #AçıkKaynak #Kütüphane`;
-    }
-    return `🎉 Proud to participate as "${badge.badgeCategory}" at KohaCon27 İstanbul Conference & Hackfest hosted at Rami Library (23–27 August 2027)!\n\n✅ Verify my certificate: ${verifyUrl}\n🏛️ Official site: ${officialSiteUrl}\n📱 Event app: ${siteUrl}\n\n#KohaCon27 #KohaCon27Istanbul #KohaILS #RamiLibrary #OpenSource #Libraries`;
-  }, [isTr, badge.badgeCategory, verifyUrl]);
 
   const [caption, setCaption] = useState(defaultCaption);
   const [copiedNotice, setCopiedNotice] = useState<string>('');
@@ -594,7 +847,14 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
 
   const handleCopyOnly = async () => {
     await copyText(caption);
-    flashNotice(isTr ? 'Paylaşım metni kopyalandı!' : 'Share caption copied!');
+    const msgs: Record<Lang, string> = {
+      tr: 'Paylaşım metni kopyalandı!',
+      en: 'Share caption copied!',
+      fr: 'Texte de partage copié !',
+      de: 'Beitragstext kopiert!',
+      mi: 'Kua tāruatia te kupu tohatoha!',
+    };
+    flashNotice(msgs[lang] || msgs.en);
   };
 
   const handleDownloadCertificatePng = async () => {
@@ -609,15 +869,23 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      flashNotice(
-        isTr
-          ? 'Yatay A4 sertifika PNG olarak indirildi (2970×2100).'
-          : 'Landscape A4 certificate downloaded as PNG (2970×2100).'
-      );
+      const ok: Record<Lang, string> = {
+        tr: 'Yatay A4 sertifika PNG olarak indirildi (2970×2100).',
+        en: 'Landscape A4 certificate downloaded as PNG (2970×2100).',
+        fr: 'Certificat A4 paysage téléchargé en PNG (2970×2100).',
+        de: 'A4-Querformat-Zertifikat als PNG heruntergeladen (2970×2100).',
+        mi: 'Kua tikiakehia te tiwhikete A4 PNG (2970×2100).',
+      };
+      flashNotice(ok[lang] || ok.en);
     } catch {
-      flashNotice(
-        isTr ? 'PNG sertifika oluşturulamadı.' : 'Could not generate PNG certificate.'
-      );
+      const err: Record<Lang, string> = {
+        tr: 'PNG sertifika oluşturulamadı.',
+        en: 'Could not generate PNG certificate.',
+        fr: 'Impossible de générer le certificat PNG.',
+        de: 'PNG-Zertifikat konnte nicht erstellt werden.',
+        mi: 'Kāore i taea te waihanga i te PNG.',
+      };
+      flashNotice(err[lang] || err.en);
     } finally {
       setBusyPng(false);
     }
@@ -644,11 +912,14 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
 
   const handleLinkedInPost = async () => {
     await copyText(caption);
-    flashNotice(
-      isTr
-        ? 'Paylaşım metni kopyalandı! LinkedIn gönderisine yapıştırabilirsiniz.'
-        : 'Caption copied! Paste it into your LinkedIn post.'
-    );
+    const msgs: Record<Lang, string> = {
+      tr: 'Paylaşım metni kopyalandı! LinkedIn gönderisine yapıştırabilirsiniz.',
+      en: 'Caption copied! Paste it into your LinkedIn post.',
+      fr: 'Texte copié ! Collez-le dans votre post LinkedIn.',
+      de: 'Text kopiert! In Ihren LinkedIn-Beitrag einfügen.',
+      mi: 'Kua tāruatia te kupu! Whakapiri ki tō pou LinkedIn.',
+    };
+    flashNotice(msgs[lang] || msgs.en);
     window.open(
       `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(verifyUrl)}`,
       '_blank',
@@ -677,11 +948,14 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
             title: 'KohaCon27 İstanbul',
             text: caption,
           });
-          flashNotice(
-            isTr
-              ? 'Paylaşım metni kopyalandı ve paylaşım menüsü açıldı!'
-              : 'Caption copied and share sheet opened!'
-          );
+          const shared: Record<Lang, string> = {
+            tr: 'Paylaşım metni kopyalandı ve paylaşım menüsü açıldı!',
+            en: 'Caption copied and share sheet opened!',
+            fr: 'Texte copié et menu de partage ouvert !',
+            de: 'Text kopiert und Teilen-Menü geöffnet!',
+            mi: 'Kua tāruatia te kupu, kua huaki te tahua tohatoha!',
+          };
+          flashNotice(shared[lang] || shared.en);
           return;
         } catch {
           // user cancelled or fallback to download below
@@ -698,15 +972,24 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
       a.remove();
       URL.revokeObjectURL(url);
 
-      flashNotice(
-        isTr
-          ? `${format === 'story' ? 'Instagram Hikâye (1080×1920)' : 'Instagram Gönderi (1080×1080)'} indirildi ve paylaşım metni panoya kopyalandı!`
-          : `${format === 'story' ? 'Instagram Story (1080×1920)' : 'Instagram Post (1080×1080)'} downloaded and caption copied!`
-      );
+      const label = format === 'story' ? c.igStory : c.igPost;
+      const dlMsgs: Record<Lang, string> = {
+        tr: `${label} indirildi ve paylaşım metni panoya kopyalandı!`,
+        en: `${label} downloaded and caption copied!`,
+        fr: `${label} téléchargé et texte copié !`,
+        de: `${label} heruntergeladen und Text kopiert!`,
+        mi: `Kua tikiakehia ${label}, kua tāruatia te kupu!`,
+      };
+      flashNotice(dlMsgs[lang] || dlMsgs.en);
     } catch {
-      flashNotice(
-        isTr ? 'Görsel oluşturulamadı, lütfen tekrar deneyin.' : 'Could not generate image, please try again.'
-      );
+      const err: Record<Lang, string> = {
+        tr: 'Görsel oluşturulamadı, lütfen tekrar deneyin.',
+        en: 'Could not generate image, please try again.',
+        fr: 'Impossible de générer l’image, veuillez réessayer.',
+        de: 'Bild konnte nicht erstellt werden, bitte erneut versuchen.',
+        mi: 'Kāore i taea te waihanga i te whakaahua.',
+      };
+      flashNotice(err[lang] || err.en);
     } finally {
       setBusyFormat(null);
     }
@@ -726,14 +1009,10 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
             <Award className="w-5 h-5 text-koha-600" />
             <div>
               <h3 className="text-sm font-extrabold text-slate-900 leading-tight">
-                {isTr
-                  ? 'Katılım Sertifikası (Yatay A4 • TR/EN)'
-                  : 'Certificate of Attendance (Landscape A4 • TR/EN)'}
+                {c.title}
               </h3>
               <p className="text-[10px] text-slate-500">
-                {isTr
-                  ? 'PDF çıktı, LinkedIn profil ekleme ve Instagram gönderi/hikâye paylaşımı'
-                  : 'PDF export, LinkedIn profile credential & Instagram post/story sharing'}
+                {c.subtitle}
               </p>
             </div>
           </div>
@@ -745,7 +1024,7 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
               className="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-bold inline-flex items-center gap-1.5 transition"
             >
               <ExternalLink className="w-3.5 h-3.5" />
-              {isTr ? 'Doğrula' : 'Verify'}
+              {c.verify}
             </a>
             <button
               type="button"
@@ -754,7 +1033,7 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
               className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 transition"
             >
               <Download className="w-3.5 h-3.5" />
-              {busyPng ? (isTr ? 'Hazırlanıyor...' : 'Generating...') : isTr ? 'PNG İndir' : 'Save PNG'}
+              {busyPng ? c.generating : c.savePng}
             </button>
             <button
               type="button"
@@ -762,13 +1041,13 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
               className="px-3.5 py-2 rounded-xl bg-koha-600 hover:bg-koha-700 text-white text-xs font-bold inline-flex items-center gap-1.5 transition"
             >
               <Printer className="w-3.5 h-3.5" />
-              {isTr ? 'Yatay A4 PDF' : 'Landscape A4 PDF'}
+              {c.savePdf}
             </button>
             <button
               type="button"
               onClick={onClose}
               className="p-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-700"
-              aria-label={isTr ? 'Kapat' : 'Close'}
+              aria-label={c.close}
             >
               <X className="w-4 h-4" />
             </button>
@@ -779,9 +1058,7 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
         <div className="p-4 sm:p-6 overflow-auto bg-stone-100 flex-1 flex flex-col items-center gap-4">
           {!hasCheckIn && (
             <p className="w-full max-w-[960px] px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold print:hidden">
-              {isTr
-                ? 'Önizleme modu: Konferans girişinde QR yaka kartınız okutulduğunda doğrulama sayfasında “Giriş Onaylandı” olarak görünecektir.'
-                : 'Preview mode: After your QR badge is scanned at check-in, the verification page will display “Verified”.'}
+              {c.previewBanner}
             </p>
           )}
 
@@ -932,9 +1209,7 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
               <div className="flex items-center gap-2">
                 <Share2 className="w-4 h-4 text-koha-600" />
                 <h4 className="text-xs sm:text-sm font-extrabold text-slate-900">
-                  {isTr
-                    ? 'LinkedIn Profiline Ekle & Sosyal Medyada Paylaş'
-                    : 'Add to LinkedIn Profile & Share on Social Media'}
+                  {c.sharePanelTitle}
                 </h4>
               </div>
               {copiedNotice && (
@@ -952,7 +1227,7 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
                 className="px-3.5 py-2.5 rounded-xl bg-[#0A66C2] hover:bg-[#004182] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition shadow-sm"
               >
                 <Linkedin className="w-4 h-4 shrink-0" />
-                {isTr ? 'LinkedIn Profiline Ekle' : 'Add to LinkedIn'}
+                {c.liAdd}
               </button>
 
               <button
@@ -961,7 +1236,7 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
                 className="px-3.5 py-2.5 rounded-xl bg-[#0A66C2]/10 hover:bg-[#0A66C2]/20 text-[#0A66C2] border border-[#0A66C2]/30 text-xs font-bold flex items-center justify-center gap-1.5 transition"
               >
                 <Share2 className="w-4 h-4 shrink-0" />
-                {isTr ? 'LinkedIn’de Paylaş' : 'Share on LinkedIn'}
+                {c.liPost}
               </button>
 
               <button
@@ -971,13 +1246,7 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
                 className="px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-fuchsia-600 via-pink-600 to-amber-500 hover:opacity-95 disabled:opacity-60 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition shadow-sm"
               >
                 <Instagram className="w-4 h-4 shrink-0" />
-                {busyFormat === 'post'
-                  ? isTr
-                    ? 'Hazırlanıyor...'
-                    : 'Generating...'
-                  : isTr
-                  ? 'Instagram Gönderi (1:1)'
-                  : 'Instagram Post (1:1)'}
+                {busyFormat === 'post' ? c.generating : c.igPost}
               </button>
 
               <button
@@ -987,22 +1256,14 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
                 className="px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 via-rose-600 to-orange-500 hover:opacity-95 disabled:opacity-60 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition shadow-sm"
               >
                 <Instagram className="w-4 h-4 shrink-0" />
-                {busyFormat === 'story'
-                  ? isTr
-                    ? 'Hazırlanıyor...'
-                    : 'Generating...'
-                  : isTr
-                  ? 'Instagram Hikâye (9:16)'
-                  : 'Instagram Story (9:16)'}
+                {busyFormat === 'story' ? c.generating : c.igStory}
               </button>
             </div>
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <label className="text-[11px] font-bold text-slate-600">
-                  {isTr
-                    ? 'Paylaşım Metni (Herhangi bir paylaşım butonuna basınca otomatik kopyalanır)'
-                    : 'Share Caption (auto-copied whenever you tap any share button)'}
+                  {c.captionLabel}
                 </label>
                 <button
                   type="button"
@@ -1010,7 +1271,7 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
                   className="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1 transition"
                 >
                   <Copy className="w-3 h-3" />
-                  {isTr ? 'Metni Kopyala' : 'Copy Text'}
+                  {c.copyText}
                 </button>
               </div>
               <textarea
@@ -1027,18 +1288,18 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
               <div className="p-3 rounded-xl bg-stone-50 border border-stone-200 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-[11px] font-extrabold text-slate-800">
-                    {isTr ? 'LinkedIn Yetenekler (Skills)' : 'LinkedIn Skills'}
+                    {c.skillsTitle}
                   </p>
                   <button
                     type="button"
                     onClick={() => {
                       void copyText(linkedInSkills.join(', '));
-                      flashNotice(isTr ? 'Tüm yetenekler kopyalandı!' : 'All skills copied!');
+                      flashNotice(c.copyAll);
                     }}
                     className="px-2 py-0.5 rounded-md bg-white border border-stone-200 hover:bg-stone-100 text-[10px] font-bold text-slate-700 inline-flex items-center gap-1"
                   >
                     <Copy className="w-3 h-3" />
-                    {isTr ? 'Tümünü Kopyala' : 'Copy All'}
+                    {c.copyAll}
                   </button>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -1048,7 +1309,7 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
                       type="button"
                       onClick={() => {
                         void copyText(sk);
-                        flashNotice(isTr ? `“${sk}” kopyalandı!` : `Copied “${sk}”!`);
+                        flashNotice(`“${sk}” ✓`);
                       }}
                       className="px-2 py-1 rounded-full bg-white hover:bg-[#0A66C2]/10 border border-stone-200 hover:border-[#0A66C2]/40 text-[10px] font-semibold text-slate-700 hover:text-[#0A66C2] transition"
                     >
@@ -1061,7 +1322,7 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
               {/* Media */}
               <div className="p-3 rounded-xl bg-stone-50 border border-stone-200 space-y-2">
                 <p className="text-[11px] font-extrabold text-slate-800">
-                  {isTr ? 'LinkedIn Medya & Resmi Site' : 'LinkedIn Media & Official Site'}
+                  {c.mediaTitleLabel}
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   <button
@@ -1070,29 +1331,29 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
                     className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-stone-100 border border-stone-200 text-[10px] font-bold text-slate-800 inline-flex items-center gap-1"
                   >
                     <Copy className="w-3 h-3 text-koha-600" />
-                    {isTr ? 'Medya Görseli İndir (PNG)' : 'Download Media (PNG)'}
+                    {c.dlMediaPng}
                   </button>
                   <button
                     type="button"
                     onClick={() => {
                       void copyText(verifyUrl);
-                      flashNotice(isTr ? 'Doğrulama linki kopyalandı!' : 'Verification URL copied!');
+                      flashNotice(`${c.verifyLinkBtn} ✓`);
                     }}
                     className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-stone-100 border border-stone-200 text-[10px] font-bold text-slate-800 inline-flex items-center gap-1"
                   >
                     <Copy className="w-3 h-3 text-emerald-600" />
-                    {isTr ? 'Doğrulama Linki' : 'Verify Link'}
+                    {c.verifyLinkBtn}
                   </button>
                   <button
                     type="button"
                     onClick={() => {
                       void copyText(`${mediaTitle}\n${mediaDesc}`);
-                      flashNotice(isTr ? 'Medya başlık ve açıklaması kopyalandı!' : 'Media title & description copied!');
+                      flashNotice(`${c.titleDescBtn} ✓`);
                     }}
                     className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-stone-100 border border-stone-200 text-[10px] font-bold text-slate-800 inline-flex items-center gap-1"
                   >
                     <Copy className="w-3 h-3 text-[#0A66C2]" />
-                    {isTr ? 'Başlık & Açıklama' : 'Title & Description'}
+                    {c.titleDescBtn}
                   </button>
                   <a
                     href={officialSiteUrl}
@@ -1105,9 +1366,7 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
                   </a>
                 </div>
                 <p className="text-[10px] text-slate-500 leading-snug">
-                  {isTr
-                    ? 'LinkedIn güvenlik gereği Medya ve Yetenekler alanlarını URL ile otomatik doldurmaz; yukarıdaki butonlarla kopyalayıp ilgili alana yapıştırabilirsiniz.'
-                    : 'LinkedIn does not pre-fill Media or Skills via URL; copy them above and paste into the dialog.'}
+                  {c.liHint}
                 </p>
               </div>
             </div>
@@ -1135,16 +1394,10 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
                 </div>
                 <div>
                   <h4 className="text-sm font-extrabold text-slate-900">
-                    {isTr ? 'LinkedIn’e Yönlendiriliyorsunuz' : 'Redirecting to LinkedIn'}
+                    {c.popupTitle}
                   </h4>
                   <p className="text-[11px] font-bold text-[#0A66C2]">
-                    {redirectDone
-                      ? isTr
-                        ? 'LinkedIn yeni sekmede açıldı'
-                        : 'LinkedIn opened in a new tab'
-                      : isTr
-                      ? `${redirectSec} saniye içinde otomatik açılacak…`
-                      : `Opening automatically in ${redirectSec}s…`}
+                    {redirectDone ? c.popupOpened : c.popupCountdown(redirectSec)}
                   </p>
                 </div>
               </div>
@@ -1155,7 +1408,7 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
                   setLinkedInGuideOpen(false);
                 }}
                 className="p-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-700"
-                aria-label={isTr ? 'Kapat' : 'Close'}
+                aria-label={c.close}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1163,25 +1416,13 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
 
             <div className="space-y-2.5 text-xs text-slate-700 leading-relaxed">
               <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900">
-                <p className="font-bold">
-                  {isTr ? '✅ Otomatik Aktarılan Bilgiler:' : '✅ Pre-Filled Automatically:'}
-                </p>
-                <p className="text-[11px] mt-0.5">
-                  {isTr
-                    ? 'Sertifika adı, veren kurum (KohaCon27 İstanbul), tarih (Ağustos 2027), doğrulama kodu ve doğrulama linki LinkedIn’e otomatik aktarılır.'
-                    : 'Certificate name, issuing org (KohaCon27 İstanbul), date (August 2027), credential ID, and verification URL are pre-filled automatically.'}
-                </p>
+                <p className="font-bold">{c.popupAutoTitle}</p>
+                <p className="text-[11px] mt-0.5">{c.popupAutoBody}</p>
               </div>
 
               <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900">
-                <p className="font-bold">
-                  {isTr ? 'ℹ️ Elle Eklenecek Alanlar (Medya & Yetenekler):' : 'ℹ️ Add Manually (Media & Skills):'}
-                </p>
-                <p className="text-[11px] mt-0.5">
-                  {isTr
-                    ? 'LinkedIn, Medya ve Yetenekler alanlarını dış bağlantı ile otomatik doldurmaz. İsterseniz bu sayfaya geri dönüp aşağıdaki butonlarla sertifika görselini indirebilir ve önerilen yetenekleri kopyalayabilirsiniz.'
-                    : 'LinkedIn does not auto-fill Media or Skills via URL. Return to this page anytime to download the certificate PNG and copy suggested skills below.'}
-                </p>
+                <p className="font-bold">{c.popupManualTitle}</p>
+                <p className="text-[11px] mt-0.5">{c.popupManualBody}</p>
               </div>
 
               <div className="flex flex-wrap gap-1.5">
@@ -1191,7 +1432,7 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
                     type="button"
                     onClick={() => {
                       void copyText(sk);
-                      flashNotice(isTr ? `“${sk}” kopyalandı!` : `Copied “${sk}”!`);
+                      flashNotice(`“${sk}” ✓`);
                     }}
                     className="px-2 py-1 rounded-full bg-stone-100 hover:bg-[#0A66C2]/10 border border-stone-200 text-[10px] font-semibold text-slate-700"
                   >
@@ -1213,7 +1454,7 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
                 className="flex-1 min-w-[140px] py-2.5 rounded-xl bg-[#0A66C2] hover:bg-[#004182] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition"
               >
                 <Linkedin className="w-4 h-4" />
-                {isTr ? 'Şimdi LinkedIn’e Git' : 'Open LinkedIn Now'}
+                {c.openLiNow}
               </a>
               <button
                 type="button"
@@ -1232,7 +1473,7 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
                 }}
                 className="px-3.5 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-700 text-xs font-bold"
               >
-                {isTr ? 'Kapat' : 'Close'}
+                {c.close}
               </button>
             </div>
           </div>

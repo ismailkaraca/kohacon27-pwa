@@ -244,6 +244,124 @@ async function getReadyServiceWorker(timeoutMs = 5000): Promise<ServiceWorkerReg
   }
 }
 
+const QA_EXTRA_TEXT: Record<
+  Lang,
+  { photoWallBtn: string; dayLabel: string; translateBtn: string }
+> = {
+  tr: { photoWallBtn: '📸 Fotoğraf Duvarı', dayLabel: 'Gün', translateBtn: 'Çevir' },
+  en: { photoWallBtn: '📸 Photo Wall', dayLabel: 'Day', translateBtn: 'Translate' },
+  fr: { photoWallBtn: '📸 Mur photo', dayLabel: 'Jour', translateBtn: 'Traduire' },
+  de: { photoWallBtn: '📸 Fotowand', dayLabel: 'Tag', translateBtn: 'Übersetzen' },
+  mi: { photoWallBtn: '📸 Pātū Whakaahua', dayLabel: 'Rā', translateBtn: 'Whakamāori' },
+};
+
+const CERT_PAGE_TEXT: Record<
+  Lang,
+  {
+    title: string;
+    subtitle: string;
+    verifyBtn: string;
+    signInTitle: string;
+    signInDesc: string;
+    signInBtn: string;
+    codeLabel: string;
+    confirmed: string;
+    preview: string;
+    openBtn: string;
+    editBtn: string;
+    whatTitle: string;
+    b1: string;
+    b2: string;
+    b3: string;
+  }
+> = {
+  tr: {
+    title: 'Katılım Sertifikası',
+    subtitle: 'Yatay A4 (TR/EN) PDF & PNG indirme, çevrimiçi doğrulama, LinkedIn ve Instagram paylaşımı',
+    verifyBtn: 'Sertifika Doğrula',
+    signInTitle: 'Sertifikanızı Oluşturmak İçin Giriş Yapın',
+    signInDesc: 'Adınız, kurumunuz ve doğrulama kodunuzla size özel çift dilli (TR/EN) sertifikanız anında hazırlanır.',
+    signInBtn: 'Giriş Yap',
+    codeLabel: 'Doğrulama Kodu',
+    confirmed: 'Giriş Onaylandı • Resmi Sertifika Hazır',
+    preview: 'Önizleme Modu — Yemek QR okutulduğunda resmi onaylanır',
+    openBtn: 'Önizle, PDF / PNG İndir & Paylaş',
+    editBtn: 'Ad / Kurum Bilgisini Düzenle',
+    whatTitle: 'Sertifika ile neler yapabilirsiniz?',
+    b1: 'Tek tıkla Yatay A4 PDF veya yüksek çözünürlüklü PNG (2970×2100) olarak indirin.',
+    b2: 'LinkedIn Profiline Ekle ile 2 saniyelik rehber sonrası otomatik aktarın; Medya ve Yetenekleri kopyalayın.',
+    b3: 'Instagram Gönderi (1:1) ve Hikâye (9:16) görsellerini otomatik kopyalanan metinle paylaşın.',
+  },
+  en: {
+    title: 'Certificate of Participation',
+    subtitle: 'Landscape A4 (TR/EN) PDF & PNG download, online verification, LinkedIn & Instagram sharing',
+    verifyBtn: 'Verify Certificate',
+    signInTitle: 'Sign In to Access Your Certificate',
+    signInDesc: 'Your personalized bilingual (TR/EN) certificate with verification QR is generated automatically.',
+    signInBtn: 'Sign In',
+    codeLabel: 'Verification Code',
+    confirmed: 'Check-In Confirmed • Official Certificate Ready',
+    preview: 'Preview Mode — Confirmed after Lunch QR check-in',
+    openBtn: 'Preview, PDF / PNG & Share',
+    editBtn: 'Edit Name / Organization',
+    whatTitle: 'What you can do with your certificate:',
+    b1: 'Download as Landscape A4 PDF or high-resolution PNG (2970×2100).',
+    b2: 'Add to LinkedIn Profile with our 2-second guide, Skills chips, and Media PNG.',
+    b3: 'Share Instagram Post (1:1) and Story (9:16) graphics with auto-copied captions.',
+  },
+  fr: {
+    title: 'Certificat de participation',
+    subtitle: 'PDF & PNG A4 paysage (TR/EN), vérification en ligne, partage LinkedIn & Instagram',
+    verifyBtn: 'Vérifier le certificat',
+    signInTitle: 'Connectez-vous pour accéder à votre certificat',
+    signInDesc: 'Votre certificat bilingue (TR/EN) personnalisé avec QR de vérification est généré automatiquement.',
+    signInBtn: 'Se connecter',
+    codeLabel: 'Code de vérification',
+    confirmed: 'Présence confirmée • Certificat officiel prêt',
+    preview: 'Mode aperçu — Confirmé après le scan du QR déjeuner',
+    openBtn: 'Aperçu, PDF / PNG & Partage',
+    editBtn: 'Modifier nom / organisme',
+    whatTitle: 'Ce que vous pouvez faire avec votre certificat :',
+    b1: 'Télécharger en PDF A4 paysage ou PNG haute résolution (2970×2100).',
+    b2: 'Ajouter au profil LinkedIn avec notre guide de 2 secondes, compétences et média PNG.',
+    b3: 'Partager des visuels Instagram Post (1:1) et Story (9:16) avec légende copiée.',
+  },
+  de: {
+    title: 'Teilnahmezertifikat',
+    subtitle: 'A4-Querformat (TR/EN) PDF & PNG Download, Online-Prüfung, LinkedIn & Instagram',
+    verifyBtn: 'Zertifikat prüfen',
+    signInTitle: 'Anmelden für Ihr Zertifikat',
+    signInDesc: 'Ihr personalisiertes zweisprachiges Zertifikat (TR/EN) mit Prüf-QR wird automatisch erstellt.',
+    signInBtn: 'Anmelden',
+    codeLabel: 'Prüfcode',
+    confirmed: 'Check-in bestätigt • Offizielles Zertifikat bereit',
+    preview: 'Vorschaumodus — Bestätigung nach Lunch-QR-Scan',
+    openBtn: 'Vorschau, PDF / PNG & Teilen',
+    editBtn: 'Name / Organisation bearbeiten',
+    whatTitle: 'Was Sie mit Ihrem Zertifikat tun können:',
+    b1: 'Als A4-Querformat-PDF oder hochauflösendes PNG (2970×2100) herunterladen.',
+    b2: 'Mit 2-Sekunden-Hinweis zu LinkedIn hinzufügen; Kenntnisse und Medien-PNG kopieren.',
+    b3: 'Instagram-Post (1:1) und Story (9:16) mit automatisch kopiertem Text teilen.',
+  },
+  mi: {
+    title: 'Tiwhikete Whakauru',
+    subtitle: 'PDF & PNG A4 whakapae (TR/EN), manatoko ipurangi, LinkedIn me Instagram',
+    verifyBtn: 'Manatoko Tiwhikete',
+    signInTitle: 'Takiuru kia kite i tō tiwhikete',
+    signInDesc: 'Ka waihangatia aunoatia tō tiwhikete reorua (TR/EN) me te QR manatoko.',
+    signInBtn: 'Takiuru',
+    codeLabel: 'Waehere Manatoko',
+    confirmed: 'Kua whakaaetia • Kua rite te tiwhikete whaimana',
+    preview: 'Aratau arokite — Ka whakaaetia i muri i te karapa QR tina',
+    openBtn: 'Arokite, PDF / PNG & Tohatoha',
+    editBtn: 'Whakatika Ingoa / Whakahaere',
+    whatTitle: 'Ngā mea ka taea e koe me tō tiwhikete:',
+    b1: 'Tikiake hei PDF A4 whakapae, hei PNG kounga teitei rānei (2970×2100).',
+    b2: 'Tāpiri ki LinkedIn me te aratohu 2-hēkona, ngā pūkenga me te PNG.',
+    b3: 'Tohatoha Pou Instagram (1:1) me te Kōrero (9:16) me te kupu kua tāruatia.',
+  },
+};
+
 export default function App() {
   const [lang, setLang] = useState<Lang>(() => {
     try {
@@ -4375,7 +4493,7 @@ export default function App() {
                       }
                       className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-koha-50 text-koha-700 border border-koha-200 hover:bg-koha-100 transition"
                     >
-                      <span>{isTr ? '📸 Fotoğraf Duvarı' : '📸 Photo Wall'}</span>
+                      <span>{(QA_EXTRA_TEXT[lang] || QA_EXTRA_TEXT.en).photoWallBtn}</span>
                     </button>
                     {isAdmin && (
                       <button
@@ -4413,7 +4531,7 @@ export default function App() {
                     >
                       {sessions.map((s) => (
                         <option key={s.id} value={s.id}>
-                          Day {s.day} ({s.hall}) — {isTr ? s.titleTr : s.titleEn}
+                          {(QA_EXTRA_TEXT[lang] || QA_EXTRA_TEXT.en).dayLabel} {s.day} ({s.hall}) — {isTr ? s.titleTr : s.titleEn}
                         </option>
                       ))}
                     </select>
@@ -4542,6 +4660,17 @@ export default function App() {
                               )}
                             </div>
                             <p className="text-sm text-slate-800 leading-relaxed">{qItem.text}</p>
+                            <div className="pt-0.5">
+                              <a
+                                href={`https://translate.google.com/?sl=auto&tl=${lang}&text=${encodeURIComponent(qItem.text)}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-stone-100 hover:bg-stone-200 text-[10px] font-semibold text-slate-600 hover:text-slate-900 transition"
+                              >
+                                <Globe className="w-3 h-3 text-koha-600" />
+                                {(QA_EXTRA_TEXT[lang] || QA_EXTRA_TEXT.en).translateBtn}
+                              </a>
+                            </div>
                             {qaModMode && isAdmin && (
                               <div className="pt-2 flex flex-wrap items-center gap-1.5">
                                 <button
@@ -4599,18 +4728,18 @@ export default function App() {
               </section>
             )}
             {/* DEDICATED CERTIFICATE MAIN PAGE */}
-            {activeTab === 'certificate' && (
+            {activeTab === 'certificate' && (() => {
+              const cp = CERT_PAGE_TEXT[lang] || CERT_PAGE_TEXT.en;
+              return (
               <section className="max-w-3xl mx-auto space-y-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <h2 className="text-lg md:text-2xl font-extrabold text-slate-900 flex items-center gap-2">
                       <Award className="w-6 h-6 text-koha-600" />
-                      <span>{isTr ? 'Katılım Sertifikası' : 'Certificate of Participation'}</span>
+                      <span>{cp.title}</span>
                     </h2>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      {isTr
-                        ? 'Yatay A4 (TR/EN) PDF & PNG indirme, çevrimiçi doğrulama, LinkedIn ve Instagram paylaşımı'
-                        : 'Landscape A4 (TR/EN) PDF & PNG download, online verification, LinkedIn & Instagram sharing'}
+                      {cp.subtitle}
                     </p>
                   </div>
                   <button
@@ -4630,7 +4759,7 @@ export default function App() {
                     className="px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-bold inline-flex items-center gap-1.5 transition"
                   >
                     <ShieldCheck className="w-4 h-4" />
-                    {isTr ? 'Sertifika Doğrula' : 'Verify Certificate'}
+                    {cp.verifyBtn}
                   </button>
                 </div>
 
@@ -4641,14 +4770,10 @@ export default function App() {
                     </div>
                     <div className="space-y-1">
                       <h3 className="text-base font-extrabold text-slate-900">
-                        {isTr
-                          ? 'Sertifikanızı Oluşturmak İçin Giriş Yapın'
-                          : 'Sign In to Access Your Certificate'}
+                        {cp.signInTitle}
                       </h3>
                       <p className="text-xs text-slate-500 max-w-md mx-auto">
-                        {isTr
-                          ? 'Adınız, kurumunuz ve doğrulama kodunuzla size özel çift dilli (TR/EN) sertifikanız anında hazırlanır.'
-                          : 'Your personalized bilingual (TR/EN) certificate with verification QR is generated automatically.'}
+                        {cp.signInDesc}
                       </p>
                     </div>
                     <button
@@ -4657,7 +4782,7 @@ export default function App() {
                       className="px-5 py-2.5 rounded-xl bg-koha-600 hover:bg-koha-700 text-white text-xs font-bold inline-flex items-center gap-2 shadow-sm transition"
                     >
                       <LogIn className="w-4 h-4" />
-                      {isTr ? 'Giriş Yap' : 'Sign In'}
+                      {cp.signInBtn}
                     </button>
                   </div>
                 ) : (
@@ -4676,7 +4801,7 @@ export default function App() {
                       </div>
                       <div className="text-left sm:text-right">
                         <p className="text-[10px] text-koha-100 uppercase font-bold">
-                          {isTr ? 'Doğrulama Kodu' : 'Verification Code'}
+                          {cp.codeLabel}
                         </p>
                         <p className="text-sm font-mono font-extrabold bg-black/20 px-3 py-1 rounded-xl mt-1">
                           {badge.regId}
@@ -4689,14 +4814,12 @@ export default function App() {
                         {myCheckins.some((c) => c.checkinType === 'check-in') ? (
                           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
                             <CheckCircle2 className="w-4 h-4" />
-                            {isTr ? 'Giriş Onaylandı • Resmi Sertifika Hazır' : 'Check-In Confirmed • Official Certificate Ready'}
+                            {cp.confirmed}
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold">
                             <Clock className="w-4 h-4" />
-                            {isTr
-                              ? 'Önizleme Modu — Yemek QR okutulduğunda resmi onaylanır'
-                              : 'Preview Mode — Confirmed after Lunch QR check-in'}
+                            {cp.preview}
                           </span>
                         )}
                         <a
@@ -4717,7 +4840,7 @@ export default function App() {
                           className="py-3.5 px-4 rounded-2xl bg-koha-600 hover:bg-koha-700 text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm transition"
                         >
                           <Award className="w-5 h-5" />
-                          {isTr ? 'Önizle, PDF / PNG İndir & Paylaş' : 'Preview, PDF / PNG & Share'}
+                          {cp.openBtn}
                         </button>
                         <button
                           type="button"
@@ -4729,37 +4852,26 @@ export default function App() {
                           className="py-3.5 px-4 rounded-2xl bg-stone-100 hover:bg-stone-200 text-slate-800 border border-stone-200 text-sm font-bold flex items-center justify-center gap-2 transition"
                         >
                           <Edit3 className="w-4 h-4 text-koha-600" />
-                          {isTr ? 'Ad / Kurum Bilgisini Düzenle' : 'Edit Name / Organization'}
+                          {cp.editBtn}
                         </button>
                       </div>
 
                       <div className="p-4 rounded-2xl bg-stone-50 border border-stone-200 text-xs text-slate-600 space-y-1.5">
                         <p className="font-extrabold text-slate-800">
-                          {isTr ? 'Sertifika ile neler yapabilirsiniz?' : 'What you can do with your certificate:'}
+                          {cp.whatTitle}
                         </p>
                         <ul className="list-disc pl-5 space-y-1 text-[11px]">
-                          <li>
-                            {isTr
-                              ? 'Tek tıkla Yatay A4 PDF veya yüksek çözünürlüklü PNG (2970×2100) olarak indirin.'
-                              : 'Download as Landscape A4 PDF or high-resolution PNG (2970×2100).'}
-                          </li>
-                          <li>
-                            {isTr
-                              ? 'LinkedIn Profiline Ekle ile 2 saniyelik rehber sonrası otomatik aktarın; Medya ve Yetenekleri kopyalayın.'
-                              : 'Add to LinkedIn Profile with our 2-second guide, Skills chips, and Media PNG.'}
-                          </li>
-                          <li>
-                            {isTr
-                              ? 'Instagram Gönderi (1:1) ve Hikâye (9:16) görsellerini otomatik kopyalanan metinle paylaşın.'
-                              : 'Share Instagram Post (1:1) and Story (9:16) graphics with auto-copied captions.'}
-                          </li>
+                          <li>{cp.b1}</li>
+                          <li>{cp.b2}</li>
+                          <li>{cp.b3}</li>
                         </ul>
                       </div>
                     </div>
                   </div>
                 )}
               </section>
-            )}
+              );
+            })()}
 
             {/* MODULE 6: ADMIN CONSOLE */}
             {inAdminView && authUser && (
