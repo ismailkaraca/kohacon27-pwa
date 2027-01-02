@@ -132,6 +132,34 @@ function tsToMillis(val: unknown): number {
   return 0;
 }
 
+function checkinTsMillis(c: CheckInLog): number {
+  const raw = c as CheckInLog & { timestamp?: unknown };
+  return tsToMillis(raw.createdAt) || tsToMillis(raw.timestamp);
+}
+
+function formatCheckinTimeLabel(c: CheckInLog, isTr: boolean): string {
+  const raw = c as CheckInLog & { timestamp?: unknown; mealDate?: string };
+  if (raw.mealDate && c.timeLabel) return `${raw.mealDate} • ${c.timeLabel}`;
+  if (c.timeLabel) return c.timeLabel;
+  const ms = checkinTsMillis(c);
+  if (ms > 0) {
+    return new Date(ms).toLocaleTimeString(isTr ? 'tr-TR' : 'en-GB', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  }
+  return raw.mealDate || '';
+}
+
+const ALLOWED_DEEP_LINK_TABS: readonly TabKey[] = [
+  'schedule',
+  'speakers',
+  'qr',
+  'map',
+  'qa',
+  'certificate',
+];
+
 type ThemePref = 'auto' | 'light' | 'dark';
 type NotifPerm = NotificationPermission | 'unsupported';
 
@@ -255,6 +283,126 @@ const QA_EXTRA_TEXT: Record<
   mi: { photoWallBtn: '📸 Pātū Whakaahua', dayLabel: 'Rā', translateBtn: 'Whakamāori' },
 };
 
+const UI_I18N: Record<
+  Lang,
+  {
+    mobileSignIn: string;
+    subTabProgram: string;
+    subTabPhotos: string;
+    themeLight: string;
+    themeDark: string;
+    switchToLight: string;
+    switchToDark: string;
+    kvkkFooter: string;
+    primaryNav: string;
+    fullNamePlaceholder: string;
+    orgPlaceholder: string;
+    countryPlaceholder: string;
+    roles: Record<BadgeCategory, string>;
+  }
+> = {
+  tr: {
+    mobileSignIn: 'Giriş',
+    subTabProgram: '📅 Program Akışı',
+    subTabPhotos: '📸 Fotoğraf Duvarı & Oylama',
+    themeLight: 'Gündüz',
+    themeDark: 'Gece',
+    switchToLight: 'Aydınlık Moda Geç',
+    switchToDark: 'Karanlık Moda Geç',
+    kvkkFooter: 'KVKK Aydınlatma & Açık Rıza',
+    primaryNav: 'Ana Menü',
+    fullNamePlaceholder: 'Ad Soyad',
+    orgPlaceholder: 'Kurum',
+    countryPlaceholder: 'Ülke',
+    roles: {
+      Attendee: 'Katılımcı',
+      Speaker: 'Konuşmacı',
+      Developer: 'Geliştirici',
+      Organizer: 'Organizatör',
+    },
+  },
+  en: {
+    mobileSignIn: 'Sign in',
+    subTabProgram: '📅 Schedule',
+    subTabPhotos: '📸 Photo Wall & Voting',
+    themeLight: 'Light',
+    themeDark: 'Dark',
+    switchToLight: 'Switch to Light Mode',
+    switchToDark: 'Switch to Dark Mode',
+    kvkkFooter: 'KVKK Privacy & Consent',
+    primaryNav: 'Primary Navigation',
+    fullNamePlaceholder: 'Full Name',
+    orgPlaceholder: 'Organization',
+    countryPlaceholder: 'Country',
+    roles: {
+      Attendee: 'Attendee',
+      Speaker: 'Speaker',
+      Developer: 'Developer',
+      Organizer: 'Organizer',
+    },
+  },
+  fr: {
+    mobileSignIn: 'Connexion',
+    subTabProgram: '📅 Programme',
+    subTabPhotos: '📸 Mur photo & Votes',
+    themeLight: 'Clair',
+    themeDark: 'Sombre',
+    switchToLight: 'Passer en mode clair',
+    switchToDark: 'Passer en mode sombre',
+    kvkkFooter: 'Confidentialité & Consentement KVKK',
+    primaryNav: 'Navigation principale',
+    fullNamePlaceholder: 'Nom complet',
+    orgPlaceholder: 'Organisation',
+    countryPlaceholder: 'Pays',
+    roles: {
+      Attendee: 'Participant',
+      Speaker: 'Intervenant',
+      Developer: 'Développeur',
+      Organizer: 'Organisateur',
+    },
+  },
+  de: {
+    mobileSignIn: 'Login',
+    subTabProgram: '📅 Programm',
+    subTabPhotos: '📸 Fotowand & Wahl',
+    themeLight: 'Hell',
+    themeDark: 'Dunkel',
+    switchToLight: 'Zum hellen Modus wechseln',
+    switchToDark: 'Zum dunklen Modus wechseln',
+    kvkkFooter: 'KVKK Datenschutz & Einwilligung',
+    primaryNav: 'Hauptnavigation',
+    fullNamePlaceholder: 'Vollständiger Name',
+    orgPlaceholder: 'Organisation',
+    countryPlaceholder: 'Land',
+    roles: {
+      Attendee: 'Teilnehmer',
+      Speaker: 'Referent',
+      Developer: 'Entwickler',
+      Organizer: 'Organisator',
+    },
+  },
+  mi: {
+    mobileSignIn: 'Takiuru',
+    subTabProgram: '📅 Hōtaka',
+    subTabPhotos: '📸 Pātū Whakaahua & Pōti',
+    themeLight: 'Ao',
+    themeDark: 'Pō',
+    switchToLight: 'Huri ki te Aratau Ao',
+    switchToDark: 'Huri ki te Aratau Pō',
+    kvkkFooter: 'Tūmataiti & Whakaaetanga KVKK',
+    primaryNav: 'Tahua Matua',
+    fullNamePlaceholder: 'Ingoa Katoa',
+    orgPlaceholder: 'Whakahaere',
+    countryPlaceholder: 'Whenua',
+    roles: {
+      Attendee: 'Kaiuru',
+      Speaker: 'Kaikōrero',
+      Developer: 'Kaiwhakawhanake',
+      Organizer: 'Kaiwhakahaere',
+    },
+  },
+};
+
 const CERT_PAGE_TEXT: Record<
   Lang,
   {
@@ -372,7 +520,9 @@ export default function App() {
     }
     return detectDeviceLang();
   });
+  const langRef = useRef<Lang>(lang);
   useEffect(() => {
+    langRef.current = lang;
     try {
       document.documentElement.lang = lang;
     } catch {
@@ -491,6 +641,7 @@ export default function App() {
   });
   const [certificateOpen, setCertificateOpen] = useState<boolean>(false);
   const [kvkkModalTab, setKvkkModalTab] = useState<'notice' | 'consent' | null>(null);
+  const [vcardResetKey, setVcardResetKey] = useState<number>(0);
   const [mealStatus, setMealStatus] = useState<{ todayCount: number; maxMealsPerDay: number; remaining: number }>({
     todayCount: 0,
     maxMealsPerDay: 1,
@@ -625,7 +776,7 @@ export default function App() {
     try {
       const sp = new URLSearchParams(window.location.search);
       const qTab = sp.get('tab');
-      if (qTab && ['schedule', 'speakers', 'qr', 'map', 'qa'].includes(qTab)) {
+      if (qTab && ALLOWED_DEEP_LINK_TABS.includes(qTab as TabKey)) {
         setActiveTab(qTab as TabKey);
       }
       const qSes = sp.get('session');
@@ -649,7 +800,7 @@ export default function App() {
       if (ev.data && ev.data.type === 'kc27-open-announcements') {
         const tTab = String(ev.data.targetTab || '');
         const tSes = String(ev.data.targetSessionId || '');
-        if (tTab && ['schedule', 'speakers', 'qr', 'map', 'qa'].includes(tTab)) {
+        if (tTab && ALLOWED_DEEP_LINK_TABS.includes(tTab as TabKey)) {
           setActiveTab(tTab as TabKey);
           if (tSes) setQaSession(tSes);
         } else {
@@ -726,10 +877,9 @@ export default function App() {
             setLiveAlertBanner(newest);
             playAlertChime();
             if ('Notification' in window && Notification.permission === 'granted') {
-              const title =
-                localStorage.getItem('kc27_lang') === 'en' ? newest.titleEn : newest.titleTr;
-              const body =
-                localStorage.getItem('kc27_lang') === 'en' ? newest.bodyEn : newest.bodyTr;
+              const isNotifTr = langRef.current === 'tr';
+              const title = isNotifTr ? newest.titleTr : newest.titleEn;
+              const body = isNotifTr ? newest.bodyTr : newest.bodyEn;
               void getReadyServiceWorker(3000)
                 .then((reg) => {
                   if (reg) {
@@ -967,10 +1117,9 @@ export default function App() {
                   setLiveAlertBanner(newest);
                   playAlertChime();
                   if ('Notification' in window && Notification.permission === 'granted') {
-                    const title =
-                      localStorage.getItem('kc27_lang') === 'en' ? newest.titleEn : newest.titleTr;
-                    const body =
-                      localStorage.getItem('kc27_lang') === 'en' ? newest.bodyEn : newest.bodyTr;
+                    const isNotifTr = langRef.current === 'tr';
+                    const title = isNotifTr ? newest.titleTr : newest.titleEn;
+                    const body = isNotifTr ? newest.bodyTr : newest.bodyEn;
                     void getReadyServiceWorker(3000)
                       .then((reg) => {
                         if (reg) {
@@ -1009,7 +1158,7 @@ export default function App() {
             (snap) => {
               const list = snap.docs
                 .map((d) => ({ id: d.id, ...(d.data() as Omit<CheckInLog, 'id'>) }))
-                .sort((a, b) => tsToMillis(b.createdAt) - tsToMillis(a.createdAt));
+                .sort((a, b) => checkinTsMillis(b) - checkinTsMillis(a));
               setCheckIns(list);
             },
             (err) => handleFirestoreError(err, OperationType.LIST, 'checkins')
@@ -1037,21 +1186,24 @@ export default function App() {
     };
   }, []);
 
-  // Tab-scoped check-in listener for non-admin attendees (only active on QR Badge tab)
+  // Tab-scoped check-in listener for non-admin attendees (active on QR Badge & Certificate tabs)
+  const needsOwnCheckins = Boolean(
+    authUser && !isAdmin && (activeTab === 'qr' || activeTab === 'certificate')
+  );
   useEffect(() => {
-    if (!authUser || isAdmin || activeTab !== 'qr') return;
+    if (!authUser || !needsOwnCheckins) return;
     const unsub = onSnapshot(
       query(collection(db, 'checkins'), where('attendeeUid', '==', authUser.uid)),
       (snap) => {
         const list = snap.docs
           .map((d) => ({ id: d.id, ...(d.data() as Omit<CheckInLog, 'id'>) }))
-          .sort((a, b) => tsToMillis(b.createdAt) - tsToMillis(a.createdAt));
+          .sort((a, b) => checkinTsMillis(b) - checkinTsMillis(a));
         setCheckIns(list);
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'checkins')
     );
     return () => unsub();
-  }, [authUser, isAdmin, activeTab]);
+  }, [authUser, needsOwnCheckins]);
 
   useEffect(() => {
     if (!authUser || activeTab !== 'qr') return;
@@ -1544,15 +1696,19 @@ export default function App() {
   const handleQrDecoded = (rawText: string) => {
     try {
       const parsed: unknown = JSON.parse(rawText);
+      const hasUid =
+        typeof parsed === 'object' &&
+        parsed !== null &&
+        'uid' in parsed &&
+        (parsed as { uid?: unknown }).uid !== undefined;
       if (
         typeof parsed !== 'object' ||
         parsed === null ||
         !('event' in parsed) ||
-        !('uid' in parsed) ||
         !('regId' in parsed) ||
         (parsed as { event?: unknown }).event !== 'KohaCon27' ||
-        typeof (parsed as { uid?: unknown }).uid !== 'string' ||
-        typeof (parsed as { regId?: unknown }).regId !== 'string'
+        typeof (parsed as { regId?: unknown }).regId !== 'string' ||
+        (hasUid && typeof (parsed as { uid?: unknown }).uid !== 'string')
       ) {
         pushToast(
           lang === 'tr' ? 'Geçersiz QR kart verisi.' : 'Invalid QR badge payload.',
@@ -1560,10 +1716,19 @@ export default function App() {
         );
         return;
       }
-      const qrUid = (parsed as { uid: string }).uid;
-      const qrRegId = (parsed as { regId: string }).regId;
+      const qrRegId = (parsed as { regId: string }).regId.trim().toUpperCase();
+      const qrUid = hasUid ? (parsed as { uid: string }).uid.trim() : null;
+      if (!qrRegId || (hasUid && !qrUid)) {
+        pushToast(
+          lang === 'tr' ? 'Geçersiz QR kart verisi.' : 'Invalid QR badge payload.',
+          'warning'
+        );
+        return;
+      }
       const matched =
-        allBadges.find((b) => b.uid === qrUid && b.regId === qrRegId) || null;
+        allBadges.find(
+          (b) => b.regId.toUpperCase() === qrRegId && (qrUid === null || b.uid === qrUid)
+        ) || null;
       if (!matched) {
         pushToast(
           lang === 'tr' ? 'Katılımcı kaydı doğrulanamadı.' : 'Attendee badge could not be verified.',
@@ -1705,8 +1870,8 @@ export default function App() {
     });
     playAlertChime();
     if ('Notification' in window && Notification.permission === 'granted') {
-      const title = targetLang === 'en' ? titleEn : titleTr;
-      const body = targetLang === 'en' ? bodyEn : bodyTr;
+      const title = targetLang === 'tr' ? titleTr : titleEn;
+      const body = targetLang === 'tr' ? bodyTr : bodyEn;
       void getReadyServiceWorker(3000)
         .then((reg) => {
           if (reg) {
@@ -2582,6 +2747,15 @@ export default function App() {
   }, [authReady, isAdmin, activeTab]);
 
   const isTr = lang === 'tr';
+  const ui = UI_I18N[lang] || UI_I18N.en;
+  const qaExtra = QA_EXTRA_TEXT[lang] || QA_EXTRA_TEXT.en;
+  const certText = CERT_PAGE_TEXT[lang] || CERT_PAGE_TEXT.en;
+  const getHallName = (hallId: string) => {
+    if (hallId === 'ALL') return t(lang, 'allHalls');
+    const h = HALLS.find((item) => item.id === hallId);
+    if (!h) return hallId;
+    return isTr ? h.tr : h.en;
+  };
   const inAdminView = activeTab === 'admin' && isAdmin && Boolean(authUser);
 
   const navItems: { key: TabKey; label: string; icon: React.ReactNode }[] = [
@@ -2790,8 +2964,8 @@ export default function App() {
                   ? 'bg-slate-800 hover:bg-slate-700 text-amber-300 border-slate-600'
                   : 'bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-300'
               }`}
-              aria-label={isDark ? (isTr ? 'Aydınlık Moda Geç' : 'Switch to Light Mode') : isTr ? 'Karanlık Moda Geç' : 'Switch to Dark Mode'}
-              title={isDark ? (isTr ? 'Aydınlık Moda Geç' : 'Switch to Light Mode') : isTr ? 'Karanlık Moda Geç' : 'Switch to Dark Mode'}
+              aria-label={isDark ? ui.switchToLight : ui.switchToDark}
+              title={isDark ? ui.switchToLight : ui.switchToDark}
             >
               {isDark ? (
                 <Moon className="w-4 h-4 shrink-0 fill-current" />
@@ -2799,7 +2973,7 @@ export default function App() {
                 <Sun className="w-4 h-4 shrink-0" />
               )}
               <span className="hidden sm:inline whitespace-nowrap">
-                {isDark ? (isTr ? 'Gece' : 'Dark') : isTr ? 'Gündüz' : 'Light'}
+                {isDark ? ui.themeDark : ui.themeLight}
               </span>
             </button>
 
@@ -2807,8 +2981,8 @@ export default function App() {
               type="button"
               onClick={() => setPwaModalOpen(true)}
               className="p-1.5 sm:p-2 rounded-xl bg-koha-50 hover:bg-koha-100 text-koha-700 border border-koha-100 transition shrink-0"
-              title={isTr ? 'Uygulamayı İndir / Yükle' : 'Install App'}
-              aria-label="Install App"
+              title={t(lang, 'installNowBtn')}
+              aria-label={t(lang, 'installNowBtn')}
             >
               <Download className="w-4 h-4" />
             </button>
@@ -2817,7 +2991,7 @@ export default function App() {
               type="button"
               onClick={handleOpenAnnouncements}
               className="relative p-1.5 sm:p-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-700 border border-stone-200 transition shrink-0"
-              aria-label="Announcements"
+              aria-label={t(lang, 'annTitle')}
             >
               <Bell className="w-4 h-4" />
               {unreadCount > 0 && (
@@ -2851,7 +3025,7 @@ export default function App() {
                 >
                   <LogIn className="w-3.5 h-3.5 shrink-0" />
                   <span className="hidden sm:inline">{t(lang, 'gmailSignInHeader')}</span>
-                  <span className="sm:hidden">{isTr ? 'Giriş' : 'In'}</span>
+                  <span className="sm:hidden">{ui.mobileSignIn}</span>
                 </button>
               )
             )}
@@ -2878,7 +3052,7 @@ export default function App() {
               type="button"
               disabled={pushBusy}
               onClick={() => void enableNotificationsFromBar()}
-              className="shrink-0 px-3.5 py-1.5 rounded-xl bg-white text-rose-700 hover:bg-rose-50 font-extrabold text-[11px] disabled:opacity-60 flex items-center justify-center gap-1.5 whitespace-nowrap"
+              className="light-surface shrink-0 px-3.5 py-1.5 rounded-xl bg-white text-rose-700 hover:bg-rose-50 font-extrabold text-[11px] disabled:opacity-60 flex items-center justify-center gap-1.5 whitespace-nowrap"
             >
               <BellRing className="w-3.5 h-3.5" />
               {pushBusy ? t(lang, 'pushWorking') : t(lang, 'alertsOffBtn')}
@@ -2932,7 +3106,7 @@ export default function App() {
                   const tTab = liveAlertBanner.targetTab;
                   const tSes = liveAlertBanner.targetSessionId;
                   setLiveAlertBanner(null);
-                  if (tTab && ['schedule', 'speakers', 'qr', 'map', 'qa'].includes(tTab)) {
+                  if (tTab && ALLOWED_DEEP_LINK_TABS.includes(tTab)) {
                     setActiveTab(tTab);
                     if (tSes) {
                       const found = sessions.find((s) => s.id === tSes);
@@ -3158,28 +3332,28 @@ export default function App() {
             {/* MODULE 1: HOME (PROGRAM & PHOTO WALL SUB-TABS) */}
             {activeTab === 'schedule' && (
               <div className="space-y-4">
-                <div className="flex items-center gap-1.5 bg-white p-1 rounded-2xl border border-stone-200 w-fit max-w-full shadow-sm">
+                <div className="flex items-center gap-1 sm:gap-1.5 bg-white p-1 rounded-2xl border border-stone-200 w-fit max-w-full shadow-sm overflow-x-auto no-scrollbar">
                   <button
                     type="button"
                     onClick={() => setHomeSubTab('program')}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap ${
+                    className={`shrink-0 px-2.5 sm:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition whitespace-nowrap ${
                       homeSubTab === 'program'
                         ? 'bg-koha-600 text-white shadow-sm'
                         : 'text-slate-600 hover:bg-stone-100'
                     }`}
                   >
-                    {isTr ? '📅 Program Akışı' : '📅 Schedule'}
+                    {ui.subTabProgram}
                   </button>
                   <button
                     type="button"
                     onClick={() => setHomeSubTab('photos')}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap ${
+                    className={`shrink-0 px-2.5 sm:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition whitespace-nowrap ${
                       homeSubTab === 'photos'
                         ? 'bg-koha-600 text-white shadow-sm'
                         : 'text-slate-600 hover:bg-stone-100'
                     }`}
                   >
-                    {isTr ? '📸 Fotoğraf Duvarı & Oylama' : '📸 Photo Wall & Voting'}
+                    {ui.subTabPhotos}
                   </button>
                 </div>
 
@@ -3301,7 +3475,7 @@ export default function App() {
                             : 'bg-white text-slate-600 border-stone-200 hover:border-stone-300'
                         }`}
                       >
-                        {isTr ? h.tr : h.en}
+                        {getHallName(h.id)}
                       </button>
                     ))}
                   </div>
@@ -3847,7 +4021,7 @@ export default function App() {
                             <button
                               type="button"
                               onClick={() => setLunchQrFullOpen(true)}
-                              className="group p-3 bg-white rounded-2xl border-2 border-stone-200 hover:border-koha-500 shadow-inner cursor-pointer transition flex flex-col items-center gap-2"
+                              className="light-surface group p-3 bg-white rounded-2xl border-2 border-stone-200 hover:border-koha-500 shadow-inner cursor-pointer transition flex flex-col items-center gap-2"
                               aria-label={isTr ? 'Yemek QR kodunu tam ekran aç' : 'Open Lunch QR fullscreen'}
                             >
                               <canvas ref={qrCanvasRef} />
@@ -3867,7 +4041,7 @@ export default function App() {
                                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-koha-50 text-koha-700"
                                 >
                                   <CheckCircle2 className="w-3 h-3" />
-                                  {c.timeLabel}
+                                  {formatCheckinTimeLabel(c, isTr)}
                                 </span>
                               ))}
                             </div>
@@ -3889,7 +4063,7 @@ export default function App() {
                             maxLength={120}
                             value={badgeDraftName}
                             onChange={(e) => setBadgeDraftName(e.target.value)}
-                            placeholder="Full Name"
+                            placeholder={ui.fullNamePlaceholder}
                             className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-koha-600"
                           />
                           <input
@@ -3898,7 +4072,7 @@ export default function App() {
                             maxLength={160}
                             value={badgeDraftOrg}
                             onChange={(e) => setBadgeDraftOrg(e.target.value)}
-                            placeholder="Organization"
+                            placeholder={ui.orgPlaceholder}
                             className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-koha-600"
                           />
                           <div className="grid grid-cols-2 gap-3">
@@ -3909,11 +4083,11 @@ export default function App() {
                               }
                               className="px-3 py-2.5 rounded-xl border border-stone-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-koha-600"
                             >
-                              <option value="Attendee">Attendee</option>
-                              <option value="Speaker">Speaker</option>
-                              <option value="Developer">Developer</option>
+                              <option value="Attendee">{ui.roles.Attendee}</option>
+                              <option value="Speaker">{ui.roles.Speaker}</option>
+                              <option value="Developer">{ui.roles.Developer}</option>
                               {(isAdmin || badge?.badgeCategory === 'Organizer') && (
-                                <option value="Organizer">Organizer</option>
+                                <option value="Organizer">{ui.roles.Organizer}</option>
                               )}
                             </select>
                             <input
@@ -3922,7 +4096,7 @@ export default function App() {
                               maxLength={80}
                               value={badgeDraftCountry}
                               onChange={(e) => setBadgeDraftCountry(e.target.value)}
-                              placeholder="Country"
+                              placeholder={ui.countryPlaceholder}
                               className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-koha-600"
                             />
                           </div>
@@ -3947,6 +4121,7 @@ export default function App() {
                       {authUser && badge && cardSubTab === 'vcard' && (
                         <div className="lg:col-span-12">
                           <VCardSection
+                            key={vcardResetKey}
                             user={authUser}
                             badge={badge}
                             lang={lang}
@@ -4078,7 +4253,7 @@ export default function App() {
                                   {c.checkinType}
                                 </span>
                                 <p className="text-[11px] font-semibold text-slate-400 mt-0.5">
-                                  {c.timeLabel}
+                                  {formatCheckinTimeLabel(c, isTr)}
                                 </p>
                               </div>
                             </div>
@@ -4395,7 +4570,7 @@ export default function App() {
                             {isTr ? nextSes.titleTr : nextSes.titleEn}
                           </p>
                           <p className="text-[11px] text-slate-600">
-                            Day {nextSes.day} • {nextSes.time}
+                            {qaExtra.dayLabel} {nextSes.day} • {nextSes.time}
                           </p>
                         </div>
                       );
@@ -4531,7 +4706,7 @@ export default function App() {
                     >
                       {sessions.map((s) => (
                         <option key={s.id} value={s.id}>
-                          {(QA_EXTRA_TEXT[lang] || QA_EXTRA_TEXT.en).dayLabel} {s.day} ({s.hall}) — {isTr ? s.titleTr : s.titleEn}
+                          {qaExtra.dayLabel} {s.day} ({getHallName(s.hall)}) — {isTr ? s.titleTr : s.titleEn}
                         </option>
                       ))}
                     </select>
@@ -4909,7 +5084,7 @@ export default function App() {
             className="inline-flex items-center gap-1 font-semibold text-slate-600 hover:text-koha-600 transition"
           >
             <ShieldCheck className="w-3.5 h-3.5 text-koha-600" />
-            {isTr ? 'KVKK Aydınlatma & Açık Rıza' : 'KVKK Privacy & Consent'}
+            {ui.kvkkFooter}
           </button>
           <span>•</span>
           <button
@@ -4925,7 +5100,7 @@ export default function App() {
             className="inline-flex items-center gap-1 font-semibold text-slate-600 hover:text-koha-600 transition"
           >
             <Award className="w-3.5 h-3.5 text-koha-600" />
-            {isTr ? 'Sertifika Doğrula' : 'Verify Certificate'}
+            {certText.verifyBtn}
           </button>
         </footer>
       )}
@@ -4948,7 +5123,7 @@ export default function App() {
               height={66}
               stiffness={160}
               liquid={1}
-              ariaLabel={isTr ? 'Ana Menü' : 'Primary Navigation'}
+              ariaLabel={ui.primaryNav}
             />
           </div>
         </nav>
@@ -5029,7 +5204,7 @@ export default function App() {
                     >
                       <div className="min-w-0">
                         <p className="text-[11px] font-bold text-koha-700">
-                          Day {s.day} • {s.time} • {s.hall}
+                          {qaExtra.dayLabel} {s.day} • {s.time} • {getHallName(s.hall)}
                         </p>
                         <p className="text-sm font-bold text-slate-900 mt-0.5 truncate">
                           {isTr ? s.titleTr : s.titleEn}
@@ -5384,6 +5559,7 @@ export default function App() {
                   <option value="qa">{isTr ? 'Soru-Cevap Sekmesi' : 'Q&A Tab'}</option>
                   <option value="map">{isTr ? 'Harita & Rehber' : 'Map & Guide'}</option>
                   <option value="qr">{isTr ? 'QR & Yaka Kartı' : 'QR & Badge'}</option>
+                  <option value="certificate">{isTr ? 'Sertifika Sekmesi' : 'Certificate Tab'}</option>
                 </select>
                 {sendNotifTargetTab === 'schedule' && (
                   <select
@@ -5638,7 +5814,7 @@ export default function App() {
             <div className="hidden md:flex md:col-span-5 bg-gradient-to-br from-koha-700 via-koha-600 to-bosphorus-700 text-white p-6 flex-col justify-between">
               <div className="space-y-4">
                 <div className="space-y-2">
-                  <div className="bg-white/95 rounded-2xl px-3 py-2 shadow-sm w-fit">
+                  <div className="light-surface bg-white/95 rounded-2xl px-3 py-2 shadow-sm w-fit">
                     <img
                       src="/kohacon27-header-logo.png"
                       alt="KohaCon27 İstanbul"
@@ -6065,10 +6241,10 @@ export default function App() {
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5 mb-1">
                   <span className="px-2 py-0.5 rounded-md bg-stone-100 text-slate-700 text-[10px] font-bold">
-                    Day {detailSession.day} • {detailSession.time}
+                    {qaExtra.dayLabel} {detailSession.day} • {detailSession.time}
                   </span>
                   <span className="px-2 py-0.5 rounded-md bg-bosphorus-50 text-bosphorus-700 text-[10px] font-bold">
-                    {detailSession.hall}
+                    {getHallName(detailSession.hall)}
                   </span>
                   {sessionRatings[detailSession.id] && (
                     <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
@@ -6258,7 +6434,7 @@ export default function App() {
       {lunchQrFullOpen && badge && (
         <div
           onClick={() => setLunchQrFullOpen(false)}
-          className="fixed inset-0 z-[95] flex flex-col items-center justify-between px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center overflow-hidden"
+          className="light-surface fixed inset-0 z-[95] flex flex-col items-center justify-between px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center overflow-hidden"
           style={{ backgroundColor: '#ffffff', color: '#0f172a' }}
         >
           <div className="w-full flex items-center justify-between gap-2 px-1 shrink-0" onClick={(e) => e.stopPropagation()}>
@@ -6318,6 +6494,26 @@ export default function App() {
           initialTab={kvkkModalTab}
           onClose={() => setKvkkModalTab(null)}
           onNotify={pushToast}
+          onDataDeleted={() => {
+            setVcardResetKey((k) => k + 1);
+            setPushSubscribed(false);
+            setNotifEnabled(false);
+            notifEnabledRef.current = false;
+            if (authUser) {
+              try {
+                localStorage.setItem(`kc27_notif_optout_${authUser.uid}`, '1');
+                localStorage.removeItem(`kc27_push_sync_${authUser.uid}`);
+              } catch {
+                // ignore storage errors
+              }
+            }
+            if ('serviceWorker' in navigator && 'PushManager' in window) {
+              void getReadyServiceWorker(3000)
+                .then((reg) => reg?.pushManager.getSubscription())
+                .then((sub) => sub?.unsubscribe())
+                .catch(() => {});
+            }
+          }}
         />
       )}
 

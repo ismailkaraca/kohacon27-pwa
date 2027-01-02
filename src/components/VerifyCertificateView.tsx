@@ -147,8 +147,8 @@ export const VerifyCertificateView: React.FC<VerifyCertificateViewProps> = ({
             <div
               className={`rounded-2xl border p-5 space-y-4 ${
                 result.valid
-                  ? 'bg-emerald-50/70 border-emerald-200'
-                  : 'bg-rose-50/70 border-rose-200'
+                  ? 'bg-emerald-50 border-emerald-200 dark:bg-emerald-950/40 dark:border-emerald-700/60'
+                  : 'bg-rose-50 border-rose-200 dark:bg-rose-950/40 dark:border-rose-700/60'
               }`}
             >
               {result.valid ? (
@@ -158,16 +158,16 @@ export const VerifyCertificateView: React.FC<VerifyCertificateViewProps> = ({
                       <CheckCircle2 className="w-6 h-6" />
                     </div>
                     <div>
-                      <p className="text-sm font-extrabold text-emerald-900">
+                      <p className="text-sm font-extrabold text-emerald-800 dark:text-emerald-200">
                         Sertifika Doğrulandı / Certificate Verified
                       </p>
-                      <p className="text-[11px] font-mono font-bold text-emerald-700">
+                      <p className="text-[11px] font-mono font-bold text-emerald-700 dark:text-emerald-300">
                         {result.regId}
                       </p>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-emerald-200/70 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-emerald-200 dark:border-emerald-800/60 text-xs">
                     <div>
                       <p className="text-[10px] font-bold uppercase text-slate-500">
                         Katılımcı / Attendee
@@ -206,12 +206,12 @@ export const VerifyCertificateView: React.FC<VerifyCertificateViewProps> = ({
                         Katılım Durumu / Check-In Status
                       </p>
                       {result.checkedIn ? (
-                        <span className="inline-flex items-center gap-1 mt-0.5 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">
+                        <span className="inline-flex items-center gap-1 mt-0.5 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-200 text-[11px] font-bold">
                           <Award className="w-3.5 h-3.5" />
                           Giriş Onaylandı / Verified
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 mt-0.5 px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold">
+                        <span className="inline-flex items-center gap-1 mt-0.5 px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200 text-[11px] font-bold">
                           <Clock className="w-3.5 h-3.5" />
                           Kayıtlı / Registered
                         </span>
@@ -225,10 +225,10 @@ export const VerifyCertificateView: React.FC<VerifyCertificateViewProps> = ({
                     <XCircle className="w-5 h-5" />
                   </div>
                   <div>
-                    <p className="text-sm font-extrabold text-rose-900">
+                    <p className="text-sm font-extrabold text-rose-900 dark:text-rose-200">
                       Sertifika Bulunamadı / Certificate Not Found
                     </p>
-                    <p className="text-xs text-rose-800 mt-0.5">
+                    <p className="text-xs text-rose-800 dark:text-rose-200 mt-0.5">
                       <span className="font-mono font-bold">{searchedCode}</span> koduna ait geçerli bir kayıt sistemde bulunamadı.
                       <br />
                       <span className="italic text-[11px]">

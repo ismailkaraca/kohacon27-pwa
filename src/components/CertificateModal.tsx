@@ -516,6 +516,8 @@ const CERT_I18N: Record<
     liHint: string;
     popupTitle: string;
     popupOpened: string;
+    popupManualReady: string;
+    popupBlockedHint: string;
     popupCountdown: (s: number) => string;
     popupAutoTitle: string;
     popupAutoBody: string;
@@ -563,6 +565,9 @@ const CERT_I18N: Record<
       'LinkedIn güvenlik gereği Medya ve Yetenekler alanlarını URL ile otomatik doldurmaz; yukarıdaki butonlarla kopyalayıp ilgili alana yapıştırabilirsiniz.',
     popupTitle: 'LinkedIn’e Yönlendiriliyorsunuz',
     popupOpened: 'LinkedIn yeni sekmede açıldı',
+    popupManualReady: 'Hazır — LinkedIn’i açmak için aşağıdaki butona dokunun',
+    popupBlockedHint:
+      'Tarayıcınız yeni sekmeyi otomatik açmadıysa aşağıdaki “Şimdi LinkedIn’e Git” butonuna dokunarak devam edebilirsiniz.',
     popupCountdown: (s) => `${s} saniye içinde otomatik açılacak…`,
     popupAutoTitle: '✅ Otomatik Aktarılan Bilgiler:',
     popupAutoBody:
@@ -610,6 +615,9 @@ const CERT_I18N: Record<
     liHint: 'LinkedIn does not pre-fill Media or Skills via URL; copy them above and paste into the dialog.',
     popupTitle: 'Redirecting to LinkedIn',
     popupOpened: 'LinkedIn opened in a new tab',
+    popupManualReady: 'Ready — tap the button below to open LinkedIn',
+    popupBlockedHint:
+      'If your browser did not open LinkedIn automatically, tap “Open LinkedIn Now” below to continue.',
     popupCountdown: (s) => `Opening automatically in ${s}s…`,
     popupAutoTitle: '✅ Pre-Filled Automatically:',
     popupAutoBody:
@@ -658,6 +666,9 @@ const CERT_I18N: Record<
       'LinkedIn ne préremplit pas les champs Média et Compétences via URL ; copiez-les ci-dessus et collez-les dans la fenêtre.',
     popupTitle: 'Redirection vers LinkedIn',
     popupOpened: 'LinkedIn ouvert dans un nouvel onglet',
+    popupManualReady: 'Prêt — appuyez ci-dessous pour ouvrir LinkedIn',
+    popupBlockedHint:
+      'Si votre navigateur n’a pas ouvert LinkedIn automatiquement, appuyez sur « Ouvrir LinkedIn maintenant » ci-dessous.',
     popupCountdown: (s) => `Ouverture automatique dans ${s}s…`,
     popupAutoTitle: '✅ Prérempli automatiquement :',
     popupAutoBody:
@@ -706,6 +717,9 @@ const CERT_I18N: Record<
       'LinkedIn füllt Medien und Kenntnisse nicht per URL aus; kopieren Sie sie oben und fügen Sie sie im Dialog ein.',
     popupTitle: 'Weiterleitung zu LinkedIn',
     popupOpened: 'LinkedIn in neuem Tab geöffnet',
+    popupManualReady: 'Bereit — unten tippen, um LinkedIn zu öffnen',
+    popupBlockedHint:
+      'Falls Ihr Browser LinkedIn nicht automatisch geöffnet hat, tippen Sie unten auf „Jetzt LinkedIn öffnen“.',
     popupCountdown: (s) => `Automatische Öffnung in ${s} Sek.…`,
     popupAutoTitle: '✅ Automatisch ausgefüllt:',
     popupAutoBody:
@@ -754,6 +768,9 @@ const CERT_I18N: Record<
       'Kāore a LinkedIn e whakakī aunoa i te Pāpāho me ngā Pūkenga mā te URL; tāruatia i runga nei.',
     popupTitle: 'E whakawhiti ana ki LinkedIn',
     popupOpened: 'Kua huakina a LinkedIn i tētahi ripa hou',
+    popupManualReady: 'Kua rite — pāwhiritia te pātene i raro hei huaki i a LinkedIn',
+    popupBlockedHint:
+      'Ki te kore tō pūtirotiro e huaki aunoa i a LinkedIn, pāwhiritia « Huaki LinkedIn Ināianei » i raro nei.',
     popupCountdown: (s) => `Ka huaki aunoa i roto i te ${s} hēkona…`,
     popupAutoTitle: '✅ Kua whakakīa aunoatia:',
     popupAutoBody:
@@ -794,6 +811,7 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
   const [linkedInGuideOpen, setLinkedInGuideOpen] = useState(false);
   const [redirectSec, setRedirectSec] = useState<number>(2);
   const [redirectDone, setRedirectDone] = useState(false);
+  const [redirectManual, setRedirectManual] = useState(false);
   const redirectTimerRef = useRef<number | null>(null);
   const countdownIntervalRef = useRef<number | null>(null);
 
@@ -896,6 +914,7 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
     await copyText(caption);
     setRedirectSec(2);
     setRedirectDone(false);
+    setRedirectManual(false);
     setLinkedInGuideOpen(true);
 
     countdownIntervalRef.current = window.setInterval(() => {
@@ -905,8 +924,14 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
     redirectTimerRef.current = window.setTimeout(() => {
       clearRedirectTimers();
       setRedirectSec(0);
-      setRedirectDone(true);
-      window.open(linkedInProfileUrl, '_blank', 'noopener,noreferrer');
+      const opened = window.open(linkedInProfileUrl, '_blank', 'noopener,noreferrer');
+      if (opened) {
+        setRedirectDone(true);
+        setRedirectManual(false);
+      } else {
+        setRedirectDone(false);
+        setRedirectManual(true);
+      }
     }, 2000);
   };
 
@@ -1021,7 +1046,7 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
               href={`/verify?code=${encodeURIComponent(badge.regId)}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-bold inline-flex items-center gap-1.5 transition"
+              className="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 border border-emerald-200 text-emerald-800 text-xs font-bold inline-flex items-center gap-1.5 transition"
             >
               <ExternalLink className="w-3.5 h-3.5" />
               {c.verify}
@@ -1030,7 +1055,7 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
               type="button"
               disabled={busyPng}
               onClick={() => void handleDownloadCertificatePng()}
-              className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 transition"
+              className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 transition"
             >
               <Download className="w-3.5 h-3.5" />
               {busyPng ? c.generating : c.savePng}
@@ -1062,19 +1087,18 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
             </p>
           )}
 
-          {/* Landscape A4 Sheet (297:210 ratio) */}
+          {/* Landscape A4 Sheet (297:210 ratio on sm+ and print; unclipped vertical card on narrow mobile) */}
           <div
             id="kc27-certificate-print"
-            className="w-full max-w-[960px] aspect-[297/210] bg-white text-slate-900 shadow-lg rounded-lg overflow-hidden relative flex flex-col justify-between shrink-0"
+            className="light-surface w-full max-w-[960px] sm:aspect-[297/210] sm:overflow-hidden print:aspect-[297/210] print:overflow-hidden bg-white text-slate-900 shadow-lg rounded-lg relative flex flex-col justify-between shrink-0 p-3 sm:p-4 md:p-[22px] print:p-[22px]"
             style={{
               backgroundColor: '#ffffff',
               color: '#0f172a',
-              padding: '22px',
             }}
           >
             {/* Outer crimson double border frame */}
             <div
-              className="w-full h-full flex flex-col justify-between px-8 py-6 sm:px-12 sm:py-8 relative"
+              className="w-full sm:h-full print:h-full flex flex-col justify-between gap-3 sm:gap-2 md:gap-0 px-4 py-5 sm:px-7 sm:py-5 md:px-10 md:py-6 lg:px-12 lg:py-8 print:px-12 print:py-8 relative"
               style={{
                 border: '3px solid #E00000',
                 outline: '1.5px solid #E00000',
@@ -1086,62 +1110,62 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
               {/* Corner accents */}
               <span
                 aria-hidden
-                className="absolute top-3 left-3 w-6 h-6 border-t-4 border-l-4"
+                className="absolute top-3 left-3 w-4 h-4 sm:w-5 sm:h-5 md:w-6 md:h-6 print:w-6 print:h-6 border-t-4 border-l-4"
                 style={{ borderColor: '#E00000' }}
               />
               <span
                 aria-hidden
-                className="absolute top-3 right-3 w-6 h-6 border-t-4 border-r-4"
+                className="absolute top-3 right-3 w-4 h-4 sm:w-5 sm:h-5 md:w-6 md:h-6 print:w-6 print:h-6 border-t-4 border-r-4"
                 style={{ borderColor: '#E00000' }}
               />
               <span
                 aria-hidden
-                className="absolute bottom-3 left-3 w-6 h-6 border-b-4 border-l-4"
+                className="absolute bottom-3 left-3 w-4 h-4 sm:w-5 sm:h-5 md:w-6 md:h-6 print:w-6 print:h-6 border-b-4 border-l-4"
                 style={{ borderColor: '#E00000' }}
               />
               <span
                 aria-hidden
-                className="absolute bottom-3 right-3 w-6 h-6 border-b-4 border-r-4"
+                className="absolute bottom-3 right-3 w-4 h-4 sm:w-5 sm:h-5 md:w-6 md:h-6 print:w-6 print:h-6 border-b-4 border-r-4"
                 style={{ borderColor: '#E00000' }}
               />
 
               {/* Top Header */}
-              <div className="flex flex-col items-center text-center gap-2">
+              <div className="flex flex-col items-center text-center gap-1.5 sm:gap-2">
                 <img
                   src="/kohacon27-header-logo.png"
                   alt="KohaCon27 İstanbul"
-                  className="h-14 sm:h-16 w-auto object-contain"
+                  className="h-10 sm:h-11 md:h-14 lg:h-16 print:h-16 w-auto object-contain"
                 />
                 <div className="space-y-0.5">
                   <p
-                    className="text-[10px] sm:text-[11px] font-extrabold uppercase tracking-[0.26em]"
+                    className="text-[9px] sm:text-[10px] md:text-[11px] print:text-[11px] font-extrabold uppercase tracking-[0.14em] sm:tracking-[0.22em] md:tracking-[0.26em] print:tracking-[0.26em]"
                     style={{ color: '#E00000' }}
                   >
                     Katılım Sertifikası • Certificate of Participation
                   </p>
-                  <p className="text-[11px] font-semibold text-slate-600">
+                  <p className="text-[10px] md:text-[11px] print:text-[11px] font-semibold text-slate-600">
                     23–27 Ağustos / August 2027 &nbsp;•&nbsp; Rami Kütüphanesi / Rami Library, İstanbul
                   </p>
                 </div>
               </div>
 
               {/* Center Recipient & Bilingual Statement */}
-              <div className="text-center space-y-3 my-auto py-3 border-y border-stone-200">
-                <p className="text-[11px] uppercase tracking-[0.2em] font-semibold text-slate-500">
+              <div className="text-center space-y-2 md:space-y-3 print:space-y-3 my-auto py-2.5 sm:py-2 md:py-3 print:py-3 border-y border-stone-200">
+                <p className="text-[10px] md:text-[11px] print:text-[11px] uppercase tracking-[0.16em] sm:tracking-[0.2em] font-semibold text-slate-500">
                   Bu belge ile / This certifies that
                 </p>
 
-                <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900">
+                <h2 className="text-xl sm:text-2xl md:text-3xl lg:text-4xl print:text-4xl font-extrabold tracking-tight text-slate-900 break-words">
                   {badge.name}
                 </h2>
 
                 {(badge.org || badge.country) && (
-                  <p className="text-sm sm:text-base font-semibold text-slate-700">
+                  <p className="text-xs sm:text-sm md:text-base print:text-base font-semibold text-slate-700">
                     {[badge.org, badge.country].filter(Boolean).join(' • ')}
                   </p>
                 )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 max-w-3xl mx-auto text-[11px] sm:text-xs leading-relaxed text-slate-700">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 md:gap-4 pt-1 sm:pt-1.5 md:pt-2 max-w-3xl mx-auto text-[11px] sm:text-[10px] md:text-xs print:text-xs leading-relaxed text-slate-700">
                   <p className="sm:border-r sm:border-stone-200 sm:pr-4">
                     Rami Kütüphanesi’nde düzenlenen <strong>KohaCon27 İstanbul</strong> Konferansı ve Hackfest etkinliklerine{' '}
                     <strong>“{badge.badgeCategory}”</strong> olarak katıldığını belgeleriz.
@@ -1154,10 +1178,13 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
               </div>
 
               {/* Bottom Verification QR, Seal & Signature */}
-              <div className="flex items-end justify-between gap-4 pt-2">
-                <div className="flex items-center gap-3 text-left">
+              <div className="flex flex-col sm:flex-row items-center sm:items-end justify-between gap-3 sm:gap-3 md:gap-4 pt-2">
+                <div className="flex items-center gap-2.5 sm:gap-3 text-left">
                   <div className="p-1.5 bg-white border border-stone-300 rounded-md shrink-0">
-                    <canvas ref={qrCanvasRef} className="w-[74px] h-[74px]" />
+                    <canvas
+                      ref={qrCanvasRef}
+                      className="w-[64px] h-[64px] md:w-[74px] md:h-[74px] print:w-[74px] print:h-[74px]"
+                    />
                   </div>
                   <div className="space-y-0.5 text-[10px] text-slate-600 leading-tight">
                     <p className="font-extrabold uppercase tracking-wider text-slate-800 flex items-center gap-1">
@@ -1175,23 +1202,23 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
                 </div>
 
                 <div
-                  className="hidden sm:flex flex-col items-center justify-center w-20 h-20 rounded-full border-2 text-center shrink-0"
+                  className="hidden sm:flex print:flex flex-col items-center justify-center w-16 h-16 md:w-20 md:h-20 print:w-20 print:h-20 rounded-full border-2 text-center shrink-0"
                   style={{
                     borderColor: '#E00000',
                     backgroundColor: 'rgba(224, 0, 0, 0.04)',
                     color: '#E00000',
                   }}
                 >
-                  <Award className="w-5 h-5" />
-                  <span className="text-[8px] font-extrabold uppercase tracking-wider leading-tight mt-0.5">
+                  <Award className="w-4 h-4 md:w-5 md:h-5 print:w-5 print:h-5" />
+                  <span className="text-[7px] md:text-[8px] print:text-[8px] font-extrabold uppercase tracking-wider leading-tight mt-0.5">
                     KohaCon27
                     <br />
                     İstanbul
                   </span>
                 </div>
 
-                <div className="text-right space-y-1 min-w-[180px]">
-                  <div className="w-44 ml-auto border-b border-slate-400 pb-1">
+                <div className="text-center sm:text-right space-y-0.5 sm:space-y-1 sm:min-w-[150px] md:min-w-[180px] print:min-w-[180px]">
+                  <div className="w-40 md:w-44 print:w-44 mx-auto sm:ml-auto sm:mr-0 border-b border-slate-400 pb-1">
                     <p className="text-xs font-extrabold italic text-slate-800">
                       KohaCon27 İstanbul
                     </p>
@@ -1233,7 +1260,7 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
               <button
                 type="button"
                 onClick={() => void handleLinkedInPost()}
-                className="px-3.5 py-2.5 rounded-xl bg-[#0A66C2]/10 hover:bg-[#0A66C2]/20 text-[#0A66C2] border border-[#0A66C2]/30 text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                className="px-3.5 py-2.5 rounded-xl bg-[#0A66C2]/10 hover:bg-[#0A66C2]/20 dark:bg-sky-500/15 dark:hover:bg-sky-500/25 text-[#0A66C2] dark:text-sky-300 border border-[#0A66C2]/30 dark:border-sky-400/40 text-xs font-bold flex items-center justify-center gap-1.5 transition"
               >
                 <Share2 className="w-4 h-4 shrink-0" />
                 {c.liPost}
@@ -1311,7 +1338,7 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
                         void copyText(sk);
                         flashNotice(`“${sk}” ✓`);
                       }}
-                      className="px-2 py-1 rounded-full bg-white hover:bg-[#0A66C2]/10 border border-stone-200 hover:border-[#0A66C2]/40 text-[10px] font-semibold text-slate-700 hover:text-[#0A66C2] transition"
+                      className="px-2 py-1 rounded-full bg-white hover:bg-[#0A66C2]/10 border border-stone-200 hover:border-[#0A66C2]/40 text-[10px] font-semibold text-slate-700 hover:text-[#0A66C2] dark:hover:text-sky-300 transition"
                     >
                       + {sk}
                     </button>
@@ -1327,11 +1354,12 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
                 <div className="flex flex-wrap gap-1.5">
                   <button
                     type="button"
-                    onClick={() => void handleInstagramShare('post')}
-                    className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-stone-100 border border-stone-200 text-[10px] font-bold text-slate-800 inline-flex items-center gap-1"
+                    disabled={busyPng}
+                    onClick={() => void handleDownloadCertificatePng()}
+                    className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-stone-100 disabled:opacity-60 border border-stone-200 text-[10px] font-bold text-slate-800 inline-flex items-center gap-1"
                   >
-                    <Copy className="w-3 h-3 text-koha-600" />
-                    {c.dlMediaPng}
+                    <Download className="w-3 h-3 text-koha-600" />
+                    {busyPng ? c.generating : c.dlMediaPng}
                   </button>
                   <button
                     type="button"
@@ -1352,14 +1380,14 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
                     }}
                     className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-stone-100 border border-stone-200 text-[10px] font-bold text-slate-800 inline-flex items-center gap-1"
                   >
-                    <Copy className="w-3 h-3 text-[#0A66C2]" />
+                    <Copy className="w-3 h-3 text-[#0A66C2] dark:text-sky-400" />
                     {c.titleDescBtn}
                   </button>
                   <a
                     href={officialSiteUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="px-2.5 py-1.5 rounded-lg bg-koha-50 hover:bg-koha-100 border border-koha-200 text-[10px] font-bold text-koha-700 inline-flex items-center gap-1"
+                    className="px-2.5 py-1.5 rounded-lg bg-koha-50 hover:bg-koha-100 dark:hover:bg-red-900/40 border border-koha-200 text-[10px] font-bold text-koha-700 inline-flex items-center gap-1"
                   >
                     <ExternalLink className="w-3 h-3" />
                     kohacon27.ktb.gov.tr
@@ -1396,8 +1424,12 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
                   <h4 className="text-sm font-extrabold text-slate-900">
                     {c.popupTitle}
                   </h4>
-                  <p className="text-[11px] font-bold text-[#0A66C2]">
-                    {redirectDone ? c.popupOpened : c.popupCountdown(redirectSec)}
+                  <p className="text-[11px] font-bold text-[#0A66C2] dark:text-sky-400">
+                    {redirectDone
+                      ? c.popupOpened
+                      : redirectManual
+                      ? c.popupManualReady
+                      : c.popupCountdown(redirectSec)}
                   </p>
                 </div>
               </div>
@@ -1415,12 +1447,18 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
             </div>
 
             <div className="space-y-2.5 text-xs text-slate-700 leading-relaxed">
-              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900">
+              {redirectManual && (
+                <div className="p-3 rounded-xl bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-700/60 text-sky-900 dark:text-sky-200">
+                  <p className="text-[11px] font-semibold">{c.popupBlockedHint}</p>
+                </div>
+              )}
+
+              <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-700/50 text-emerald-800 dark:text-emerald-200">
                 <p className="font-bold">{c.popupAutoTitle}</p>
                 <p className="text-[11px] mt-0.5">{c.popupAutoBody}</p>
               </div>
 
-              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900">
+              <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-700/50 text-amber-800 dark:text-amber-200">
                 <p className="font-bold">{c.popupManualTitle}</p>
                 <p className="text-[11px] mt-0.5">{c.popupManualBody}</p>
               </div>
@@ -1449,9 +1487,14 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
                 rel="noopener noreferrer"
                 onClick={() => {
                   clearRedirectTimers();
+                  setRedirectManual(false);
                   setRedirectDone(true);
                 }}
-                className="flex-1 min-w-[140px] py-2.5 rounded-xl bg-[#0A66C2] hover:bg-[#004182] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition"
+                className={`flex-1 min-w-[140px] py-2.5 rounded-xl bg-[#0A66C2] hover:bg-[#004182] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition ${
+                  redirectManual
+                    ? 'ring-2 ring-[#0A66C2]/50 ring-offset-2 dark:ring-sky-400/60 dark:ring-offset-slate-900 shadow-md'
+                    : ''
+                }`}
               >
                 <Linkedin className="w-4 h-4" />
                 {c.openLiNow}
@@ -1460,7 +1503,7 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
                 type="button"
                 disabled={busyPng}
                 onClick={() => void handleDownloadCertificatePng()}
-                className="px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                className="px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5"
               >
                 <Download className="w-3.5 h-3.5" />
                 PNG

@@ -786,7 +786,37 @@ async function ensureExpandedSchedule() {
 }
 
 const app = express();
+app.disable('x-powered-by');
 app.use(express.json({ limit: '1mb' }));
+
+const ADMIN_EMAILS = new Set(['ismail.krc@gmail.com', 'm.eneskale@gmail.com']);
+
+function isVerifiedAdminUser(decoded) {
+  return Boolean(
+    decoded &&
+      decoded.email_verified === true &&
+      ADMIN_EMAILS.has(String(decoded.email || '').toLowerCase())
+  );
+}
+
+function sanitizeHttpUrl(raw, maxLen = 400) {
+  const s = String(raw || '')
+    .replace(/[\x00-\x1f\x7f]+/g, '')
+    .trim()
+    .slice(0, maxLen);
+  if (!s || s.startsWith('//')) return '';
+  if (/^[a-z][a-z0-9+.-]*:/i.test(s) && !/^https?:\/\//i.test(s)) return '';
+  const withProto = /^https?:\/\//i.test(s) ? s : `https://${s}`;
+  try {
+    const u = new URL(withProto);
+    if ((u.protocol === 'http:' || u.protocol === 'https:') && u.hostname) {
+      return u.toString().slice(0, maxLen);
+    }
+  } catch {
+    // invalid URL
+  }
+  return '';
+}
 
 let bootstrapCache = null;
 let bootstrapCachedAt = 0;
@@ -854,8 +884,7 @@ app.post('/api/badge/ensure', async (req, res) => {
 
   try {
     const uid = decoded.uid;
-    const isVerifiedAdmin =
-      decoded.email === 'ismail.krc@gmail.com' && decoded.email_verified === true;
+    const isVerifiedAdmin = isVerifiedAdminUser(decoded);
     const badgeRef = db.collection('badges').doc(uid);
 
     const existing = await badgeRef.get();
@@ -943,7 +972,7 @@ async function verifyUserRequest(req, res) {
 async function verifyAdminRequest(req, res) {
   const decoded = await verifyUserRequest(req, res);
   if (!decoded) return null;
-  if (!['ismail.krc@gmail.com', 'm.eneskale@gmail.com'].includes(String(decoded.email || '').toLowerCase()) || decoded.email_verified !== true) {
+  if (!isVerifiedAdminUser(decoded)) {
     res.status(403).json({ error: 'Admin privileges required.' });
     return null;
   }
@@ -969,7 +998,7 @@ app.post('/api/push/subscribe', async (req, res) => {
   const user = await verifyUserRequest(req, res);
   if (!user) return;
 
-  const lang = req.body?.lang === 'en' ? 'en' : 'tr';
+  const lang = req.body?.lang === 'tr' ? 'tr' : 'en';
   if (req.body?.mode === 'inapp') {
     try {
       await db.collection('_push_subscriptions').doc(`inapp_${user.uid}`).set({
@@ -1021,7 +1050,7 @@ app.post('/api/push/unsubscribe', async (req, res) => {
   const user = await verifyUserRequest(req, res);
   if (!user) return;
 
-  const isAdminUser = ['ismail.krc@gmail.com', 'm.eneskale@gmail.com'].includes(String(user.email || '').toLowerCase()) && user.email_verified === true;
+  const isAdminUser = isVerifiedAdminUser(user);
   const endpoint = typeof req.body?.endpoint === 'string' ? req.body.endpoint.trim() : '';
   const allForUser = req.body?.allForUser === true;
 
@@ -1090,9 +1119,10 @@ async function broadcastPushToSubscribers({
         const results = await Promise.allSettled(
           chunk.map(async (docSnap) => {
             const data = docSnap.data();
+            const isTr = data.lang === 'tr';
             const payload = JSON.stringify({
-              title: data.lang === 'en' ? titleEn : titleTr,
-              body: data.lang === 'en' ? bodyEn : bodyTr,
+              title: isTr ? titleTr : titleEn,
+              body: isTr ? bodyTr : bodyEn,
               tag,
               url: deepUrl,
               targetTab,
@@ -1144,7 +1174,7 @@ app.post('/api/admin/send-notification', async (req, res) => {
     .trim()
     .slice(0, 30);
 
-  const ALLOWED_TABS = new Set(['schedule', 'speakers', 'qr', 'map', 'qa']);
+  const ALLOWED_TABS = new Set(['schedule', 'speakers', 'qr', 'map', 'qa', 'certificate']);
   const rawTab = String(req.body?.targetTab || '').trim();
   const targetTab = ALLOWED_TABS.has(rawTab) ? rawTab : '';
   const targetSessionId = String(req.body?.targetSessionId || '').trim().slice(0, 60);
@@ -1445,7 +1475,7 @@ app.post('/api/badge/update', async (req, res) => {
     return res.status(400).json({ error: 'Name, organization, and country are required.' });
   }
 
-  const isAdminUser = ['ismail.krc@gmail.com', 'm.eneskale@gmail.com'].includes(String(user.email || '').toLowerCase()) && user.email_verified === true;
+  const isAdminUser = isVerifiedAdminUser(user);
   const ALLOWED_CATS = new Set(['Attendee', 'Speaker', 'Developer', 'Organizer']);
   const reqCat = String(req.body?.badgeCategory || '').trim();
 
@@ -1482,6 +1512,7 @@ app.post('/api/badge/update', async (req, res) => {
 app.get('/api/admin/overview', async (req, res) => {
   const admin = await verifyAdminRequest(req, res);
   if (!admin) return;
+  res.set('Cache-Control', 'no-store');
 
   const now = Date.now();
   if (req.query.force !== '1' && overviewCache && now - overviewCachedAt < OVERVIEW_TTL_MS) {
@@ -1521,6 +1552,7 @@ let attendeeActivityCachedAt = 0;
 app.get('/api/admin/attendee-activity', async (req, res) => {
   const admin = await verifyAdminRequest(req, res);
   if (!admin) return;
+  res.set('Cache-Control', 'no-store');
 
   const now = Date.now();
   if (
@@ -1554,7 +1586,6 @@ app.get('/api/admin/attendee-activity', async (req, res) => {
 
     attendeeActivityCache = { activity };
     attendeeActivityCachedAt = now;
-    res.set('Cache-Control', 'no-store');
     return res.json(attendeeActivityCache);
   } catch (err) {
     console.error('Admin attendee activity error:', err);
@@ -1579,19 +1610,14 @@ app.get('/api/badge/vcard', async (req, res) => {
 app.post('/api/badge/vcard', async (req, res) => {
   const user = await verifyUserRequest(req, res);
   if (!user) return;
-  const clean = (v, max = 160) => String(v || '').trim().slice(0, max);
-  const sanitizeUrl = (u) => {
-    const s = clean(u, 240);
-    if (!s) return '';
-    return /^https?:\/\//i.test(s) ? s : `https://${s}`;
-  };
+  const clean = (v, max = 160) => String(v || '').replace(/[\r\n]+/g, ' ').trim().slice(0, max);
   const payload = {
     org: clean(req.body?.org, 160),
     department: clean(req.body?.department, 160),
     title: clean(req.body?.title, 120),
     phone: clean(req.body?.phone, 40),
-    email: clean(req.body?.email, 160),
-    website: sanitizeUrl(req.body?.website),
+    email: String(req.body?.email || '').replace(/[\r\n]+/g, '').trim().slice(0, 160),
+    website: sanitizeHttpUrl(req.body?.website, 240),
     shareDepartment: req.body?.shareDepartment !== false,
     sharePhone: req.body?.sharePhone !== false,
     shareEmail: req.body?.shareEmail !== false,
@@ -1840,17 +1866,12 @@ app.post('/api/admin/sponsors/save', async (req, res) => {
   const tier = ALLOWED_TIERS.has(String(req.body?.tier || '')) ? String(req.body.tier) : 'community';
   const rawId = String(req.body?.id || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
   const id = rawId && rawId.length <= 60 ? rawId : `sp-${crypto.randomBytes(4).toString('hex')}`;
-  const cleanUrl = (u) => {
-    const s = String(u || '').trim().slice(0, 400);
-    if (!s) return '';
-    return /^https?:\/\//i.test(s) ? s : `https://${s}`;
-  };
   const payload = {
     id,
     name,
     tier,
-    website: cleanUrl(req.body?.website),
-    logoUrl: cleanUrl(req.body?.logoUrl),
+    website: sanitizeHttpUrl(req.body?.website, 400),
+    logoUrl: sanitizeHttpUrl(req.body?.logoUrl, 400),
     descTr: String(req.body?.descTr || '').trim().slice(0, 300),
     descEn: (String(req.body?.descEn || '').trim() || String(req.body?.descTr || '').trim()).slice(0, 300),
   };
@@ -1920,8 +1941,10 @@ async function getPhotoWallSettings() {
 async function getOptionalUid(req) {
   const authHeader = String(req.headers.authorization || '');
   if (!authHeader.startsWith('Bearer ')) return null;
+  const idToken = authHeader.slice(7).trim();
+  if (!idToken) return null;
   try {
-    const decoded = await admin.auth().verifyIdToken(authHeader.slice(7).trim());
+    const decoded = await adminAuth.verifyIdToken(idToken);
     return decoded?.uid || null;
   } catch {
     return null;
@@ -2048,9 +2071,7 @@ app.post('/api/photos/submit', async (req, res) => {
   }
   const caption = String(req.body?.caption || '').trim().slice(0, 200);
   const authorName = String(req.body?.authorName || user.name || 'KohaCon27 Guest').trim().slice(0, 80);
-  const isAdminUser =
-    ['ismail.krc@gmail.com', 'm.eneskale@gmail.com'].includes(String(user.email || '').toLowerCase()) &&
-    user.email_verified === true;
+  const isAdminUser = isVerifiedAdminUser(user);
   try {
     const ref = await db.collection('_photo_wall').add({
       uid: user.uid,
@@ -2283,7 +2304,9 @@ app.post('/api/admin/meal-checkin', async (req, res) => {
       mealDate,
       mealNumber: todayCount + 1,
       timeLabel,
+      scannedByUid: String(adminUser.uid || ''),
       staffEmail: String(adminUser.email || ''),
+      createdAt: FieldValue.serverTimestamp(),
       timestamp: FieldValue.serverTimestamp(),
     });
     invalidateOverviewCache();
@@ -2469,20 +2492,45 @@ app.post('/api/privacy/delete-my-data', async (req, res) => {
   const user = await verifyUserRequest(req, res);
   if (!user) return;
   try {
-    const batch = db.batch();
-    batch.delete(db.collection('_vcard_profiles').doc(user.uid));
-    batch.delete(db.collection('_kvkk_consents').doc(user.uid));
-
-    const [subsSnap, ratingsSnap, photosSnap] = await Promise.all([
+    const [subsSnap, ratingsSnap, photosSnap, myVotesSnap] = await Promise.all([
       db.collection('_push_subscriptions').where('uid', '==', user.uid).get(),
       db.collection('_session_ratings').where('uid', '==', user.uid).get(),
       db.collection('_photo_wall').where('uid', '==', user.uid).get(),
+      db.collection('_photo_votes').where('uid', '==', user.uid).get(),
     ]);
-    subsSnap.docs.forEach((d) => batch.delete(d.ref));
-    ratingsSnap.docs.forEach((d) => batch.delete(d.ref));
-    photosSnap.docs.forEach((d) => batch.delete(d.ref));
 
-    await batch.commit();
+    const photoVoteSnaps = await Promise.all(
+      photosSnap.docs.map((p) => db.collection('_photo_votes').where('photoId', '==', p.id).get())
+    );
+
+    const deleteRefMap = new Map();
+    const queueDelete = (ref) => deleteRefMap.set(ref.path, ref);
+    queueDelete(db.collection('_vcard_profiles').doc(user.uid));
+    queueDelete(db.collection('_kvkk_consents').doc(user.uid));
+    subsSnap.docs.forEach((d) => queueDelete(d.ref));
+    ratingsSnap.docs.forEach((d) => queueDelete(d.ref));
+    photosSnap.docs.forEach((d) => queueDelete(d.ref));
+
+    const deletedVotePaths = new Set();
+    myVotesSnap.docs.forEach((d) => {
+      deletedVotePaths.add(d.ref.path);
+      queueDelete(d.ref);
+    });
+    photoVoteSnaps.forEach((snap) => {
+      snap.docs.forEach((d) => {
+        deletedVotePaths.add(d.ref.path);
+        queueDelete(d.ref);
+      });
+    });
+
+    const refsToDelete = Array.from(deleteRefMap.values());
+    const BATCH_LIMIT = 450;
+    for (let i = 0; i < refsToDelete.length; i += BATCH_LIMIT) {
+      const batch = db.batch();
+      refsToDelete.slice(i, i + BATCH_LIMIT).forEach((ref) => batch.delete(ref));
+      await batch.commit();
+    }
+
     ratingsCache = null;
     ratingsCachedAt = 0;
     invalidatePhotosCache();
@@ -2494,6 +2542,7 @@ app.post('/api/privacy/delete-my-data', async (req, res) => {
         pushSubscriptions: subsSnap.size,
         ratings: ratingsSnap.size,
         photos: photosSnap.size,
+        photoVotes: deletedVotePaths.size,
       },
     });
   } catch (err) {
@@ -2620,22 +2669,13 @@ function escapeHtmlCard(s) {
 function escapeVCardServer(v) {
   return String(v || '')
     .replace(/\\/g, '\\\\')
-    .replace(/\r?\n/g, ' ')
+    .replace(/[\r\n]+/g, ' ')
     .replace(/;/g, '\\;')
     .replace(/,/g, '\\,');
 }
 
 function safeCardUrl(raw) {
-  const s = String(raw || '').trim();
-  if (!s) return '';
-  const withProto = /^https?:\/\//i.test(s) ? s : `https://${s}`;
-  try {
-    const u = new URL(withProto);
-    if (u.protocol === 'http:' || u.protocol === 'https:') return u.toString();
-  } catch {
-    // invalid URL
-  }
-  return '';
+  return sanitizeHttpUrl(raw, 240);
 }
 
 function decodeCardParam(raw) {
@@ -2645,22 +2685,34 @@ function decodeCardParam(raw) {
     const pad = b64.length % 4 ? '='.repeat(4 - (b64.length % 4)) : '';
     const jsonStr = Buffer.from(b64 + pad, 'base64').toString('utf8');
     const obj = JSON.parse(jsonStr);
-    if (!obj || typeof obj !== 'object') return null;
-    const name = String(obj.n || '').trim().slice(0, 140);
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+    const cleanField = (val, maxLen) =>
+      String(val || '')
+        .replace(/[\r\n]+/g, ' ')
+        .trim()
+        .slice(0, maxLen);
+    const name = cleanField(obj.n, 140);
     if (!name) return null;
-    const phoneRaw = String(obj.p || '').trim().slice(0, 32);
+    const phoneRaw = String(obj.p || '')
+      .replace(/[\r\n]+/g, '')
+      .trim()
+      .slice(0, 32);
     const phone = phoneRaw.startsWith('+')
       ? `+${phoneRaw.replace(/[^\d]/g, '')}`
       : phoneRaw.replace(/[^\d+]/g, '');
+    const email = String(obj.e || '')
+      .replace(/[\r\n]+/g, '')
+      .trim()
+      .slice(0, 160);
     return {
       n: name,
-      o: String(obj.o || '').trim().slice(0, 160),
-      d: String(obj.d || '').trim().slice(0, 160),
-      t: String(obj.t || '').trim().slice(0, 120),
+      o: cleanField(obj.o, 160),
+      d: cleanField(obj.d, 160),
+      t: cleanField(obj.t, 120),
       p: phone === '+' ? '' : phone,
-      e: String(obj.e || '').trim().slice(0, 160),
-      w: safeCardUrl(obj.w).slice(0, 240),
-      r: String(obj.r || '').trim().slice(0, 64),
+      e: email,
+      w: safeCardUrl(obj.w),
+      r: cleanField(obj.r, 64),
     };
   } catch {
     return null;
@@ -2671,7 +2723,7 @@ function buildServerVCard(card) {
   const parts = card.n.split(/\s+/).filter(Boolean);
   const first = parts.length <= 1 ? parts[0] || '' : parts.slice(0, -1).join(' ');
   const last = parts.length <= 1 ? '' : parts[parts.length - 1];
-  const uid = `kc27-${crypto.randomUUID()}`;
+  const uid = crypto.randomUUID();
   const lines = [
     'BEGIN:VCARD',
     'VERSION:3.0',
@@ -2688,7 +2740,7 @@ function buildServerVCard(card) {
   }
   if (card.t) lines.push(`TITLE:${escapeVCardServer(card.t)}`);
   if (card.p) lines.push(`TEL;TYPE=CELL,VOICE:${card.p}`);
-  if (card.e) lines.push(`EMAIL;TYPE=INTERNET:${card.e}`);
+  if (card.e) lines.push(`EMAIL;TYPE=INTERNET:${escapeVCardServer(card.e)}`);
   if (card.w) lines.push(`URL:${card.w}`);
   if (card.r) lines.push(`NOTE:KohaCon27 Istanbul (${escapeVCardServer(card.r)})`);
   lines.push('END:VCARD');
@@ -2697,10 +2749,18 @@ function buildServerVCard(card) {
 
 app.get('/card.vcf', (req, res) => {
   const card = decodeCardParam(String(req.query.d || ''));
-  if (!card) return res.status(400).type('text/plain').send('Invalid contact card');
+  if (!card) {
+    res.set({
+      'Cache-Control': 'no-store, no-cache, must-revalidate',
+      'Referrer-Policy': 'no-referrer',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    return res.status(400).type('text/plain').send('Invalid contact card');
+  }
   const vcf = buildServerVCard(card);
   const slug =
     card.n
+      .replace(/[ıİI]/g, 'i')
       .toLowerCase()
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
@@ -2712,6 +2772,7 @@ app.get('/card.vcf', (req, res) => {
     'Content-Type': 'text/vcard; charset=utf-8',
     'Content-Disposition': `${isIOS ? 'inline' : 'attachment'}; filename="${slug}.vcf"`,
     'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
     'Cache-Control': 'no-store, no-cache, must-revalidate',
   });
   return res.send(vcf);
@@ -2721,6 +2782,11 @@ app.get('/card', (req, res) => {
   const rawD = String(req.query.d || '');
   const card = decodeCardParam(rawD);
   if (!card) {
+    res.set({
+      'Cache-Control': 'no-store, no-cache, must-revalidate',
+      'Referrer-Policy': 'no-referrer',
+      'X-Content-Type-Options': 'nosniff',
+    });
     return res
       .status(400)
       .type('html')
@@ -2834,10 +2900,10 @@ app.get('/card', (req, res) => {
     </div>
     <div class="body">
       <a class="cta" id="add-contact" href="${escapeHtmlCard(vcfHref)}">＋ Rehbere Yeni Kişi Olarak Ekle<span>Add as New Contact</span></a>
-      ${card.p ? `<a class="row" href="tel:${escapeHtmlCard(card.p)}"><span>📞 ${escapeHtmlCard(card.p)}</span><small>Ara / Call</small></a>` : ''}
-      ${waDigits ? `<a class="row" href="https://wa.me/${escapeHtmlCard(waDigits)}" target="_blank" rel="noopener noreferrer"><span>💬 WhatsApp</span><small>Mesaj / Message</small></a>` : ''}
-      ${card.e ? `<a class="row" href="mailto:${escapeHtmlCard(card.e)}"><span>✉️ ${escapeHtmlCard(card.e)}</span><small>E-posta / Email</small></a>` : ''}
-      ${card.w ? `<a class="row" href="${escapeHtmlCard(card.w)}" target="_blank" rel="noopener noreferrer"><span>🔗 ${escapeHtmlCard(card.w.replace(/^https?:\/\//i, ''))}</span><small>Web / Link</small></a>` : ''}
+      ${card.p ? `<a class="row" href="tel:${escapeHtmlCard(card.p)}"><span>📞 ${escapeHtmlCard(card.p)}</span><small>Ara / <span lang="en">Call</span></small></a>` : ''}
+      ${waDigits ? `<a class="row" href="https://wa.me/${escapeHtmlCard(waDigits)}" target="_blank" rel="noopener noreferrer"><span>💬 WhatsApp</span><small>Mesaj / <span lang="en">Message</span></small></a>` : ''}
+      ${card.e ? `<a class="row" href="mailto:${escapeHtmlCard(card.e)}"><span>✉️ ${escapeHtmlCard(card.e)}</span><small>E-posta / <span lang="en">Email</span></small></a>` : ''}
+      ${card.w ? `<a class="row" href="${escapeHtmlCard(card.w)}" target="_blank" rel="noopener noreferrer"><span>🔗 ${escapeHtmlCard(card.w.replace(/^https?:\/\//i, ''))}</span><small>Web / <span lang="en">Link</span></small></a>` : ''}
       <p class="muted">Yeni kişi olarak kaydetmek için yukarıdaki kırmızı butona dokunun. Bu kart sunucuda saklanmaz.<br/>Tap the red button above to save as a new contact. Not stored on any server.</p>
     </div>
   </main>

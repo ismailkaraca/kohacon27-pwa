@@ -883,8 +883,47 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
-  const handleDeleteCheckIn = async (regId: string, mode: CheckinType) => {
-    const docId = `${regId}_${mode}`;
+  const getCheckInTimestampMs = (c: CheckInLog): number => {
+    const raw = c as CheckInLog & { timestamp?: unknown };
+    const extract = (val: unknown): number => {
+      if (typeof val === 'number') return val;
+      if (
+        val &&
+        typeof val === 'object' &&
+        'toMillis' in val &&
+        typeof (val as { toMillis: () => number }).toMillis === 'function'
+      ) {
+        return (val as { toMillis: () => number }).toMillis();
+      }
+      return 0;
+    };
+    return extract(raw.createdAt) || extract(raw.timestamp);
+  };
+
+  const formatCheckInTimestamp = (c: CheckInLog): string => {
+    const raw = c as CheckInLog & { timestamp?: unknown; mealDate?: string };
+    const ms = getCheckInTimestampMs(c);
+    if (ms > 0) {
+      return new Date(ms).toLocaleString(isTr ? 'tr-TR' : 'en-GB', {
+        day: '2-digit',
+        month: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    }
+    if (raw.mealDate && c.timeLabel) return `${raw.mealDate} ${c.timeLabel}`;
+    return c.timeLabel || raw.mealDate || '—';
+  };
+
+  const handleDeleteCheckIn = async (
+    regId: string,
+    mode: CheckinType,
+    docIdOverride?: string
+  ) => {
+    const matching = checkIns
+      .filter((c) => c.regId === regId && c.checkinType === mode)
+      .sort((a, b) => getCheckInTimestampMs(b) - getCheckInTimestampMs(a));
+    const docId = docIdOverride || matching[0]?.id || `${regId}_${mode}`;
     try {
       await deleteDoc(doc(db, 'checkins', docId));
       onNotify(
@@ -1485,7 +1524,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         c.attendeeName,
                         c.attendeeOrg,
                         c.checkinType,
-                        c.timeLabel,
+                        formatCheckInTimestamp(c),
                       ])
                     )
                   }
@@ -2276,8 +2315,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </p>
             ) : (
               visibleAttendees.map((b) => {
-                const isCheckedIn = checkedInRegIds.has(b.regId);
-                const hasKit = kitRegIds.has(b.regId);
+                const attendeeCheckIns = checkIns
+                  .filter((c) => c.regId === b.regId && c.checkinType === 'check-in')
+                  .sort((a, x) => getCheckInTimestampMs(x) - getCheckInTimestampMs(a));
+                const attendeeKits = checkIns
+                  .filter((c) => c.regId === b.regId && c.checkinType === 'kit')
+                  .sort((a, x) => getCheckInTimestampMs(x) - getCheckInTimestampMs(a));
+                const latestCheckIn = attendeeCheckIns[0] || null;
+                const latestKit = attendeeKits[0] || null;
+                const isCheckedIn = attendeeCheckIns.length > 0;
+                const hasKit = attendeeKits.length > 0;
                 return (
                   <div
                     key={b.uid}
@@ -2296,6 +2343,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <p className="text-xs text-slate-500">
                         {b.org} • {b.country}
                       </p>
+                      {(latestCheckIn || latestKit) && (
+                        <p className="text-[10px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          {latestCheckIn && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-koha-50 text-koha-700 font-semibold">
+                              🍽️ {formatCheckInTimestamp(latestCheckIn)}
+                              {attendeeCheckIns.length > 1 ? ` (×${attendeeCheckIns.length})` : ''}
+                            </span>
+                          )}
+                          {latestKit && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-bosphorus-50 text-bosphorus-700 font-semibold">
+                              📦 {formatCheckInTimestamp(latestKit)}
+                            </span>
+                          )}
+                        </p>
+                      )}
                       {attendeeActivity[b.uid] && (
                         <p className="text-[10px] text-slate-400 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                           <span>
@@ -2321,7 +2383,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         type="button"
                         onClick={() =>
                           isCheckedIn
-                            ? void handleDeleteCheckIn(b.regId, 'check-in')
+                            ? void handleDeleteCheckIn(b.regId, 'check-in', latestCheckIn?.id)
                             : void onRecordCheckIn(b, b.regId, 'check-in')
                         }
                         className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 transition ${
@@ -2331,13 +2393,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         }`}
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        {isCheckedIn ? (isTr ? 'Giriş ✓ (İptal)' : 'In ✓') : isTr ? 'Giriş Yap' : 'Check-in'}
+                        {isCheckedIn
+                          ? attendeeCheckIns.length > 1
+                            ? isTr
+                              ? `Giriş ×${attendeeCheckIns.length} (İptal)`
+                              : `In ×${attendeeCheckIns.length} (Undo)`
+                            : isTr
+                            ? 'Giriş ✓ (İptal)'
+                            : 'In ✓'
+                          : isTr
+                          ? 'Giriş Yap'
+                          : 'Check-in'}
                       </button>
                       <button
                         type="button"
                         onClick={() =>
                           hasKit
-                            ? void handleDeleteCheckIn(b.regId, 'kit')
+                            ? void handleDeleteCheckIn(b.regId, 'kit', latestKit?.id)
                             : void onRecordCheckIn(b, b.regId, 'kit')
                         }
                         className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 transition ${
@@ -2654,6 +2726,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <option value="qa">{isTr ? 'Soru-Cevap Sekmesi' : 'Q&A Tab'}</option>
                     <option value="map">{isTr ? 'Harita & Rehber Sekmesi' : 'Map & Guide Tab'}</option>
                     <option value="qr">{isTr ? 'QR & Yaka Kartı' : 'QR & Badge Tab'}</option>
+                    <option value="certificate">{isTr ? 'Sertifika Sekmesi' : 'Certificate Tab'}</option>
                   </select>
                   {annTargetTab === 'schedule' && (
                     <select

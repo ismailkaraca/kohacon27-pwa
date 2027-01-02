@@ -191,7 +191,7 @@ export const KvkkModal: React.FC<KvkkModalProps> = ({
         },
         {
           data: 'Arayüz Tercihleri',
-          content: 'Tema (Gece/Gündüz), dil (TR/EN), favori oturum hatırlatmaları.',
+          content: 'Tema (Gece/Gündüz), dil (TR/EN/FR/DE/MI), favori oturum hatırlatmaları.',
           location: 'Yalnızca sizin cihazınız (tarayıcı localStorage)',
         },
       ]
@@ -223,7 +223,7 @@ export const KvkkModal: React.FC<KvkkModalProps> = ({
         },
         {
           data: 'Interface Preferences',
-          content: 'Theme (Dark/Light), language (TR/EN), favorite session reminders.',
+          content: 'Theme (Dark/Light), language (TR/EN/FR/DE/MI), favorite session reminders.',
           location: 'Your device only (browser localStorage)',
         },
       ];

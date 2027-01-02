@@ -130,18 +130,41 @@ function formatPhoneDisplay(dial: string, raw: string): string {
   return out;
 }
 
+/**
+ * Detects an international dial code from input starting with '+' or '00',
+ * matching the longest dial code in SORTED_DIALS.
+ */
+function detectInternationalDial(raw: string): { dial: string; rest: string } | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  let intlDigits = '';
+  if (trimmed.startsWith('+')) {
+    intlDigits = trimmed.slice(1).replace(/[^\d]/g, '');
+  } else if (/^00[\s(-]*\d/.test(trimmed)) {
+    intlDigits = trimmed.replace(/[^\d]/g, '').slice(2);
+  } else {
+    return null;
+  }
+  if (!intlDigits) return null;
+  const compact = `+${intlDigits}`;
+  const match = SORTED_DIALS.find((c) => compact.startsWith(c.dial));
+  if (!match) return null;
+  return { dial: match.dial, rest: compact.slice(match.dial.length) };
+}
+
 function splitPhone(raw: string): { dial: string; local: string } {
   const cleaned = raw.trim();
   if (!cleaned) return { dial: '+90', local: '' };
+  const detected = detectInternationalDial(cleaned);
+  if (detected) {
+    return {
+      dial: detected.dial,
+      local: formatPhoneDisplay(detected.dial, detected.rest),
+    };
+  }
   if (cleaned.startsWith('+')) {
-    const compact = cleaned.replace(/[^\d+]/g, '');
-    const match = SORTED_DIALS.find((c) => compact.startsWith(c.dial));
-    if (match) {
-      return {
-        dial: match.dial,
-        local: formatPhoneDisplay(match.dial, compact.slice(match.dial.length)),
-      };
-    }
+    const digits = cleaned.slice(1).replace(/[^\d]/g, '');
+    return { dial: '+90', local: digits ? `+${digits}` : '' };
   }
   return { dial: '+90', local: formatPhoneDisplay('+90', cleaned) };
 }
@@ -171,6 +194,243 @@ function splitName(fullName: string): { first: string; last: string } {
   return { first, last };
 }
 
+const VCARD_I18N: Record<
+  Lang,
+  {
+    badgePill: string;
+    openFullscreenAria: string;
+    tapFullscreen: string;
+    cameraHint: string;
+    inQrPrefix: string;
+    inQrNameOnly: string;
+    fieldOrg: string;
+    fieldDept: string;
+    fieldTitle: string;
+    fieldPhone: string;
+    fieldEmail: string;
+    fieldWeb: string;
+    shareWhatsApp: string;
+    addToContacts: string;
+    settingsTitle: string;
+    settingsDesc: string;
+    placeholderOrg: string;
+    placeholderDept: string;
+    placeholderTitle: string;
+    placeholderEmail: string;
+    countryCodeAria: string;
+    savedInQr: string;
+    kvkkPrefix: string;
+    kvkkLink: string;
+    kvkkPlain: string;
+    kvkkSuffix: string;
+    saving: string;
+    saveCard: string;
+    kvkkErasure: string;
+    brightnessHint: string;
+    close: string;
+    notifyKvkkRequired: string;
+    notifySaved: string;
+    notifySaveError: string;
+    notifyWhatsAppDesktop: string;
+  }
+> = {
+  tr: {
+    badgePill: 'Dijital Kartvizit (vCard QR)',
+    openFullscreenAria: 'QR kodu tam ekran aç',
+    tapFullscreen: 'Tam ekran için QR’a dokunun',
+    cameraHint: 'Telefon kamerasıyla okutulduğunda “Yeni Kişi Oluştur” ekranı açılır.',
+    inQrPrefix: 'QR/VCF içeriği:',
+    inQrNameOnly: 'QR/VCF içeriği: Yalnızca ad ve kayıt no',
+    fieldOrg: 'Kurum',
+    fieldDept: 'Departman',
+    fieldTitle: 'Unvan',
+    fieldPhone: 'Telefon',
+    fieldEmail: 'E-posta',
+    fieldWeb: 'Web',
+    shareWhatsApp: 'WhatsApp’ta Paylaş',
+    addToContacts: 'Rehbere ekle:',
+    settingsTitle: 'İletişim & Gizlilik Ayarları',
+    settingsDesc:
+      'Varsayılan olarak hiçbir bilgi dolu değildir. Girdiğiniz tüm alanlar doğrudan QR ve .vcf dosyasına eklenir; paylaşmak istemediğiniz alanı boş bırakabilirsiniz.',
+    placeholderOrg: 'Kurum / Şirket',
+    placeholderDept: 'Departman / Birim (ör. Kütüphane, BT)',
+    placeholderTitle: 'Unvan / Görev (ör. Kütüphaneci, Geliştirici)',
+    placeholderEmail: 'E-posta adresi',
+    countryCodeAria: 'Ülke kodu',
+    savedInQr: 'QR & .vcf kaydı:',
+    kvkkPrefix:
+      'Girdiğim bilgilerin Kartvizit QR kodumda yer alması ve Google Cloud (europe-west2, Londra) altyapısında saklanması için ',
+    kvkkLink: 'KVKK Aydınlatma Metni & Açık Rıza',
+    kvkkPlain: 'KVKK Aydınlatma Metni',
+    kvkkSuffix: ' kapsamında açık rıza veriyorum.',
+    saving: 'Kaydediliyor...',
+    saveCard: 'Kartviziti Kaydet',
+    kvkkErasure: 'KVKK & Veri Silme',
+    brightnessHint: 'Tarayıcı kısıtı nedeniyle parlaklığı cihaz ayarından en yükseğe alın.',
+    close: 'Kapat',
+    notifyKvkkRequired: 'Bilgilerinizi kaydetmek için lütfen KVKK açık rıza kutusunu işaretleyin.',
+    notifySaved: 'Kartvizit bilgileriniz kaydedildi.',
+    notifySaveError: 'Kartvizit kaydedilemedi.',
+    notifyWhatsAppDesktop: 'QR görseli indirildi ve WhatsApp açıldı.',
+  },
+  en: {
+    badgePill: 'Digital Business Card (vCard QR)',
+    openFullscreenAria: 'Open QR code fullscreen',
+    tapFullscreen: 'Tap QR for fullscreen',
+    cameraHint: 'Scanning with a phone camera opens “Create New Contact” directly.',
+    inQrPrefix: 'In QR/VCF:',
+    inQrNameOnly: 'In QR/VCF: Name & reg ID only',
+    fieldOrg: 'Org',
+    fieldDept: 'Dept',
+    fieldTitle: 'Title',
+    fieldPhone: 'Phone',
+    fieldEmail: 'Email',
+    fieldWeb: 'Web',
+    shareWhatsApp: 'Share on WhatsApp',
+    addToContacts: 'Add to contacts:',
+    settingsTitle: 'Contact & Privacy Settings',
+    settingsDesc:
+      'No data is pre-filled by default. Every field you enter is included in your QR & .vcf; leave any field blank to exclude it.',
+    placeholderOrg: 'Organization / Company',
+    placeholderDept: 'Department / Unit',
+    placeholderTitle: 'Title / Role',
+    placeholderEmail: 'Email address',
+    countryCodeAria: 'Country code',
+    savedInQr: 'Saved in QR & .vcf:',
+    kvkkPrefix:
+      'I explicitly consent to the fields I enter being included in my vCard QR and stored on Google Cloud (europe-west2, London) under the ',
+    kvkkLink: 'KVKK Privacy Notice & Consent',
+    kvkkPlain: 'KVKK Privacy Notice',
+    kvkkSuffix: '.',
+    saving: 'Saving...',
+    saveCard: 'Save Business Card',
+    kvkkErasure: 'KVKK & Erasure',
+    brightnessHint: 'Due to browser limits, raise screen brightness manually for fastest scan.',
+    close: 'Close',
+    notifyKvkkRequired: 'Please check the KVKK explicit consent box before saving personal details.',
+    notifySaved: 'Business card settings saved.',
+    notifySaveError: 'Could not save business card.',
+    notifyWhatsAppDesktop: 'QR image downloaded and WhatsApp opened.',
+  },
+  fr: {
+    badgePill: 'Carte de visite numérique (vCard QR)',
+    openFullscreenAria: 'Ouvrir le QR code en plein écran',
+    tapFullscreen: 'Appuyer sur le QR pour le plein écran',
+    cameraHint: 'Scanner avec l’appareil photo ouvre directement « Créer un contact ».',
+    inQrPrefix: 'Dans QR/VCF :',
+    inQrNameOnly: 'Dans QR/VCF : Nom et code uniquement',
+    fieldOrg: 'Org',
+    fieldDept: 'Service',
+    fieldTitle: 'Poste',
+    fieldPhone: 'Tél.',
+    fieldEmail: 'E-mail',
+    fieldWeb: 'Web',
+    shareWhatsApp: 'Partager sur WhatsApp',
+    addToContacts: 'Ajouter aux contacts :',
+    settingsTitle: 'Contact & Confidentialité',
+    settingsDesc:
+      'Aucune donnée n’est préremplie par défaut. Chaque champ saisi figure dans votre QR & .vcf ; laissez vide ce que vous ne souhaitez pas partager.',
+    placeholderOrg: 'Organisation / Entreprise',
+    placeholderDept: 'Département / Service',
+    placeholderTitle: 'Titre / Fonction',
+    placeholderEmail: 'Adresse e-mail',
+    countryCodeAria: 'Indicatif pays',
+    savedInQr: 'Enregistré dans QR & .vcf :',
+    kvkkPrefix:
+      'Je consens explicitement à ce que les champs saisis figurent dans mon QR vCard et soient stockés sur Google Cloud (europe-west2, Londres) conformément à ',
+    kvkkLink: 'la Notice KVKK & Consentement',
+    kvkkPlain: 'la Notice KVKK',
+    kvkkSuffix: '.',
+    saving: 'Enregistrement...',
+    saveCard: 'Enregistrer la carte',
+    kvkkErasure: 'KVKK & Suppression',
+    brightnessHint: 'En raison des limites du navigateur, augmentez manuellement la luminosité.',
+    close: 'Fermer',
+    notifyKvkkRequired: 'Veuillez cocher la case de consentement KVKK avant d’enregistrer.',
+    notifySaved: 'Carte de visite enregistrée.',
+    notifySaveError: 'Impossible d’enregistrer la carte de visite.',
+    notifyWhatsAppDesktop: 'Image QR téléchargée et WhatsApp ouvert.',
+  },
+  de: {
+    badgePill: 'Digitale Visitenkarte (vCard QR)',
+    openFullscreenAria: 'QR-Code im Vollbild öffnen',
+    tapFullscreen: 'QR für Vollbild antippen',
+    cameraHint: 'Scannen mit der Handykamera öffnet direkt „Neuen Kontakt erstellen“.',
+    inQrPrefix: 'In QR/VCF:',
+    inQrNameOnly: 'In QR/VCF: Nur Name & ID',
+    fieldOrg: 'Org',
+    fieldDept: 'Abt.',
+    fieldTitle: 'Titel',
+    fieldPhone: 'Tel.',
+    fieldEmail: 'E-Mail',
+    fieldWeb: 'Web',
+    shareWhatsApp: 'Auf WhatsApp teilen',
+    addToContacts: 'Zu Kontakten hinzufügen:',
+    settingsTitle: 'Kontakt- & Datenschutzeinstellungen',
+    settingsDesc:
+      'Standardmäßig sind keine Daten ausgefüllt. Jedes ausgefüllte Feld erscheint im QR & .vcf; lassen Sie Felder zum Ausschließen leer.',
+    placeholderOrg: 'Organisation / Unternehmen',
+    placeholderDept: 'Abteilung / Bereich',
+    placeholderTitle: 'Titel / Position',
+    placeholderEmail: 'E-Mail-Adresse',
+    countryCodeAria: 'Ländervorwahl',
+    savedInQr: 'In QR & .vcf gespeichert:',
+    kvkkPrefix:
+      'Ich willige ausdrücklich ein, dass die eingegebenen Felder in meinem vCard-QR enthalten und in Google Cloud (europe-west2, London) gespeichert werden gemäß ',
+    kvkkLink: 'KVKK-Datenschutz & Einwilligung',
+    kvkkPlain: 'KVKK-Datenschutzhinweis',
+    kvkkSuffix: '.',
+    saving: 'Wird gespeichert...',
+    saveCard: 'Visitenkarte speichern',
+    kvkkErasure: 'KVKK & Löschung',
+    brightnessHint: 'Bitte erhöhen Sie die Bildschirmhelligkeit manuell für schnelles Scannen.',
+    close: 'Schließen',
+    notifyKvkkRequired: 'Bitte aktivieren Sie vor dem Speichern das KVKK-Einwilligungsfeld.',
+    notifySaved: 'Visitenkarte gespeichert.',
+    notifySaveError: 'Visitenkarte konnte nicht gespeichert werden.',
+    notifyWhatsAppDesktop: 'QR-Bild heruntergeladen und WhatsApp geöffnet.',
+  },
+  mi: {
+    badgePill: 'Kāri Pakihi Matihiko (vCard QR)',
+    openFullscreenAria: 'Huaki waehere QR mata katoa',
+    tapFullscreen: 'Pāwhiri QR mō te mata katoa',
+    cameraHint: 'Ina karapahia e te kāmera waea ka huaki tika te « Waihanga Hoapā Hou ».',
+    inQrPrefix: 'Kei QR/VCF:',
+    inQrNameOnly: 'Kei QR/VCF: Ingoa & waehere anake',
+    fieldOrg: 'Whakahaere',
+    fieldDept: 'Wāhanga',
+    fieldTitle: 'Tūranga',
+    fieldPhone: 'Waea',
+    fieldEmail: 'Īmēra',
+    fieldWeb: 'Pae',
+    shareWhatsApp: 'Tohatoha ki WhatsApp',
+    addToContacts: 'Tāpiri ki ngā hoapā:',
+    settingsTitle: 'Tautuhinga Hoapā & Tūmataiti',
+    settingsDesc:
+      'Kāore he raraunga i whakakīa i te tīmatanga. Ka whakauruhia ngā āpure katoa ka tāurua e koe ki tō QR & .vcf; waiho kia wātea ngā mea kāore e hiahiatia.',
+    placeholderOrg: 'Whakahaere / Kamupene',
+    placeholderDept: 'Wāhanga / Tari',
+    placeholderTitle: 'Tūranga / Mahi',
+    placeholderEmail: 'Wāhitau īmēra',
+    countryCodeAria: 'Waehere whenua',
+    savedInQr: 'Kua tiakina i QR & .vcf:',
+    kvkkPrefix:
+      'E whakaae mārama ana ahau kia whakauruhia ngā āpure ka tāurua e ahau ki tōku vCard QR, ā, kia tiakina i Google Cloud (europe-west2, Rānana) i raro i ',
+    kvkkLink: 'Te Pānui Tūmataiti KVKK & Whakaaetanga',
+    kvkkPlain: 'Te Pānui Tūmataiti KVKK',
+    kvkkSuffix: '.',
+    saving: 'E tiaki ana...',
+    saveCard: 'Tiaki Kāri Pakihi',
+    kvkkErasure: 'KVKK & Muku Raraunga',
+    brightnessHint: 'Whakanuia ā-ringa te māramatanga o te mata kia tere ai te karapa.',
+    close: 'Kati',
+    notifyKvkkRequired: 'Tēnā tohua te pouaka whakaaetanga KVKK i mua i te tiaki.',
+    notifySaved: 'Kua tiakina tō kāri pakihi.',
+    notifySaveError: 'Kāore i taea te tiaki i te kāri pakihi.',
+    notifyWhatsAppDesktop: 'Kua tikiakehia te QR, kua huaki a WhatsApp.',
+  },
+};
+
 export const VCardSection: React.FC<VCardSectionProps> = ({
   user,
   badge,
@@ -178,7 +438,7 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
   onNotify,
   onOpenKvkk,
 }) => {
-  const isTr = lang === 'tr';
+  const vc = VCARD_I18N[lang] || VCARD_I18N.en;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fullCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [busy, setBusy] = useState(false);
@@ -209,20 +469,35 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
       .then((d: { vcard?: Partial<VCardState> | null } | null) => {
         if (!active || !d?.vcard) return;
         const v = d.vcard;
+        const org = String(v.org || '');
+        const department = String(v.department || '');
+        const title = String(v.title || '');
         const parsedPhone = splitPhone(String(v.phone || ''));
+        const email = String(v.email || '');
+        const website = String(v.website || '');
         setPhoneCode(parsedPhone.dial);
         setData({
-          org: String(v.org || ''),
-          department: String(v.department || ''),
-          title: String(v.title || ''),
+          org,
+          department,
+          title,
           phone: parsedPhone.local,
-          email: String(v.email || ''),
-          website: String(v.website || ''),
+          email,
+          website,
           shareDepartment: true,
           sharePhone: true,
           shareEmail: true,
           shareWebsite: true,
         });
+        if (
+          org.trim() ||
+          department.trim() ||
+          title.trim() ||
+          parsedPhone.local.trim() ||
+          email.trim() ||
+          website.trim()
+        ) {
+          setKvkkAccepted(true);
+        }
       })
       .catch(() => {});
     return () => {
@@ -298,14 +573,14 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
 
   const includedFields = useMemo(() => {
     const items: string[] = [];
-    if (effectiveOrg) items.push(isTr ? 'Kurum' : 'Org');
-    if (effectiveDept) items.push(isTr ? 'Departman' : 'Dept');
-    if (data.title.trim()) items.push(isTr ? 'Unvan' : 'Title');
-    if (data.sharePhone && fullPhone) items.push(isTr ? 'Telefon' : 'Phone');
-    if (data.shareEmail && data.email.trim()) items.push(isTr ? 'E-posta' : 'Email');
-    if (data.shareWebsite && data.website.trim()) items.push(isTr ? 'Web' : 'Web');
+    if (effectiveOrg) items.push(vc.fieldOrg);
+    if (effectiveDept) items.push(vc.fieldDept);
+    if (data.title.trim()) items.push(vc.fieldTitle);
+    if (data.sharePhone && fullPhone) items.push(vc.fieldPhone);
+    if (data.shareEmail && data.email.trim()) items.push(vc.fieldEmail);
+    if (data.shareWebsite && data.website.trim()) items.push(vc.fieldWeb);
     return items;
-  }, [effectiveOrg, effectiveDept, data.title, data.sharePhone, fullPhone, data.shareEmail, data.email, data.shareWebsite, data.website, isTr]);
+  }, [effectiveOrg, effectiveDept, data.title, data.sharePhone, fullPhone, data.shareEmail, data.email, data.shareWebsite, data.website, vc]);
 
   // Render inline QR (direct-add HTTPS URL for universal iOS/Android compatibility)
   useEffect(() => {
@@ -361,12 +636,7 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
         data.website.trim()
     );
     if (hasAnyData && !kvkkAccepted) {
-      onNotify(
-        isTr
-          ? 'Bilgilerinizi kaydetmek için lütfen KVKK açık rıza kutusunu işaretleyin.'
-          : 'Please check the KVKK explicit consent box before saving personal details.',
-        'warning'
-      );
+      onNotify(vc.notifyKvkkRequired, 'warning');
       return;
     }
     setBusy(true);
@@ -391,17 +661,9 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
           body: JSON.stringify({ vcardSharing: true }),
         }).catch(() => {});
       }
-      onNotify(
-        isTr
-          ? 'Kartvizit bilgileriniz kaydedildi.'
-          : 'Business card settings saved.',
-        'success'
-      );
+      onNotify(vc.notifySaved, 'success');
     } catch {
-      onNotify(
-        isTr ? 'Kartvizit kaydedilemedi.' : 'Could not save business card.',
-        'warning'
-      );
+      onNotify(vc.notifySaveError, 'warning');
     } finally {
       setBusy(false);
     }
@@ -428,7 +690,7 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
       data.sharePhone && fullPhone ? `📞 ${fullPhone}` : '',
       data.shareEmail && data.email.trim() ? `✉️ ${data.email.trim()}` : '',
       data.shareWebsite && data.website.trim() ? `🔗 ${data.website.trim()}` : '',
-      `${isTr ? 'Rehbere ekle:' : 'Add to contacts:'} ${cardShareUrl}`,
+      `${vc.addToContacts} ${cardShareUrl}`,
       `KohaCon27 İstanbul (${badge.regId})`,
     ].filter(Boolean);
     const shareText = summaryLines.join('\n');
@@ -470,12 +732,7 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
         '_blank',
         'noopener,noreferrer'
       );
-      onNotify(
-        isTr
-          ? 'QR görseli indirildi ve WhatsApp açıldı.'
-          : 'QR image downloaded and WhatsApp opened.',
-        'success'
-      );
+      onNotify(vc.notifyWhatsAppDesktop, 'success');
     } catch {
       // Fallback: open WhatsApp with text only if user cancelled share or error occurred
       window.open(
@@ -491,19 +748,19 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
       <div className="lg:col-span-5 flex flex-col items-center text-center space-y-3">
         <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-koha-50 text-koha-700 text-[10px] font-bold">
           <Contact className="w-3.5 h-3.5" />
-          <span>{isTr ? 'Dijital Kartvizit (vCard QR)' : 'Digital Business Card (vCard)'}</span>
+          <span>{vc.badgePill}</span>
         </div>
 
         <button
           type="button"
           onClick={() => setFullscreenOpen(true)}
-          className="group relative p-3 rounded-2xl bg-white border-2 border-stone-200 hover:border-koha-500 shadow-inner transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-koha-500"
-          aria-label={isTr ? 'QR kodu tam ekran aç' : 'Open QR code fullscreen'}
+          className="light-surface group relative p-3 rounded-2xl bg-white border-2 border-stone-200 hover:border-koha-500 shadow-inner transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-koha-500"
+          aria-label={vc.openFullscreenAria}
         >
           <canvas ref={canvasRef} className="w-[195px] h-[195px]" />
           <span className="mt-1.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-900 text-white text-[10px] font-bold group-hover:bg-koha-600 transition">
             <Maximize2 className="w-3 h-3" />
-            {isTr ? 'Tam ekran için QR’a dokunun' : 'Tap QR for fullscreen'}
+            {vc.tapFullscreen}
           </span>
         </button>
 
@@ -511,16 +768,12 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
           <p className="text-xs font-extrabold text-slate-900">{badge.name}</p>
           {effectiveOrg && <p className="text-[11px] font-semibold text-slate-600">{effectiveOrg}</p>}
           <p className="text-[11px] text-slate-500 max-w-xs leading-snug pt-0.5">
-            {isTr
-              ? 'Telefon kamerasıyla okutulduğunda “Yeni Kişi Oluştur” ekranı açılır.'
-              : 'Scanning with a phone camera opens “Create New Contact” directly.'}
+            {vc.cameraHint}
           </p>
           <p className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full px-2.5 py-0.5 inline-flex items-center gap-1 mt-1">
             {includedFields.length > 0
-              ? `${isTr ? 'QR/VCF içeriği:' : 'In QR/VCF:'} ${includedFields.join(' • ')}`
-              : isTr
-              ? 'QR/VCF içeriği: Yalnızca ad ve kayıt no'
-              : 'In QR/VCF: Name & reg ID only'}
+              ? `${vc.inQrPrefix} ${includedFields.join(' • ')}`
+              : vc.inQrNameOnly}
           </p>
         </div>
 
@@ -531,7 +784,7 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
             className="flex-1 min-w-[150px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition shadow-sm"
           >
             <Share2 className="w-3.5 h-3.5" />
-            {isTr ? 'WhatsApp’ta Paylaş' : 'Share on WhatsApp'}
+            {vc.shareWhatsApp}
           </button>
           <button
             type="button"
@@ -547,12 +800,10 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
       <form onSubmit={(e) => void handleSave(e)} className="lg:col-span-7 space-y-3">
         <div>
           <h4 className="text-sm font-extrabold text-slate-900">
-            {isTr ? 'İletişim & Gizlilik Ayarları' : 'Contact & Privacy Settings'}
+            {vc.settingsTitle}
           </h4>
           <p className="text-[11px] text-slate-500">
-            {isTr
-              ? 'Varsayılan olarak hiçbir bilgi dolu değildir. Girdiğiniz tüm alanlar doğrudan QR ve .vcf dosyasına eklenir; paylaşmak istemediğiniz alanı boş bırakabilirsiniz.'
-              : 'No data is pre-filled by default. Every field you enter is included in your QR & .vcf; leave any field blank to exclude it.'}
+            {vc.settingsDesc}
           </p>
         </div>
 
@@ -561,7 +812,7 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
           maxLength={160}
           value={data.org}
           onChange={(e) => setData((p) => ({ ...p, org: e.target.value }))}
-          placeholder={isTr ? 'Kurum / Şirket' : 'Organization / Company'}
+          placeholder={vc.placeholderOrg}
           className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs"
         />
 
@@ -572,7 +823,7 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
           onChange={(e) =>
             setData((p) => ({ ...p, department: e.target.value, shareDepartment: true }))
           }
-          placeholder={isTr ? 'Departman / Birim (ör. Kütüphane, BT)' : 'Department / Unit'}
+          placeholder={vc.placeholderDept}
           className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs"
         />
 
@@ -581,7 +832,7 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
           maxLength={120}
           value={data.title}
           onChange={(e) => setData((p) => ({ ...p, title: e.target.value }))}
-          placeholder={isTr ? 'Unvan / Görev (ör. Kütüphaneci, Geliştirici)' : 'Title / Role'}
+          placeholder={vc.placeholderTitle}
           className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs"
         />
 
@@ -601,7 +852,7 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
                   };
                 });
               }}
-              aria-label={isTr ? 'Ülke kodu' : 'Country code'}
+              aria-label={vc.countryCodeAria}
               className="px-2.5 py-2.5 rounded-xl border border-stone-200 bg-white text-xs font-semibold shrink-0 max-w-[128px]"
             >
               {COUNTRY_CODES.map((c) => (
@@ -617,6 +868,28 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
               value={data.phone}
               onChange={(e) => {
                 const rawVal = e.target.value;
+                const trimmed = rawVal.trim();
+                if (trimmed.startsWith('+') || /^00[\s(-]*\d/.test(trimmed)) {
+                  const detected = detectInternationalDial(trimmed);
+                  if (detected) {
+                    setPhoneCode(detected.dial);
+                    setData((p) => ({
+                      ...p,
+                      phone: formatPhoneDisplay(detected.dial, detected.rest),
+                      sharePhone: true,
+                    }));
+                    return;
+                  }
+                  const digitsAfterPrefix = trimmed.startsWith('+')
+                    ? trimmed.slice(1).replace(/[^\d]/g, '')
+                    : trimmed.replace(/[^\d]/g, '').slice(2);
+                  setData((p) => ({
+                    ...p,
+                    phone: `+${digitsAfterPrefix}`,
+                    sharePhone: true,
+                  }));
+                  return;
+                }
                 setData((p) => {
                   const prevDigits = p.phone.replace(/[^\d]/g, '');
                   const nextDigitsRaw = rawVal.replace(/[^\d]/g, '');
@@ -643,7 +916,7 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
           </div>
           {fullPhone && (
             <p className="text-[10px] text-slate-500 pl-1 font-mono">
-              {isTr ? 'QR & .vcf kaydı:' : 'Saved in QR & .vcf:'}{' '}
+              {vc.savedInQr}{' '}
               <span className="font-bold text-slate-700">{fullPhone}</span>
             </p>
           )}
@@ -661,7 +934,7 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
               shareEmail: true,
             }));
           }}
-          placeholder={isTr ? 'E-posta adresi' : 'Email address'}
+          placeholder={vc.placeholderEmail}
           className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs"
         />
 
@@ -681,7 +954,7 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
           className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs"
         />
 
-        <label className="flex items-start gap-2.5 p-3 rounded-xl border border-stone-200 bg-stone-50/70 text-[11px] text-slate-600 cursor-pointer">
+        <label className="flex items-start gap-2.5 p-3 rounded-xl border border-stone-200 bg-stone-50 dark:bg-slate-800/60 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer">
           <input
             type="checkbox"
             checked={kvkkAccepted}
@@ -689,9 +962,7 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
             className="mt-0.5 w-4 h-4 accent-koha-600 shrink-0"
           />
           <span className="leading-snug">
-            {isTr
-              ? 'Girdiğim ve paylaşımını açtığım bilgilerin Kartvizit QR kodumda yer alması ve Google Cloud (europe-west2, Londra) altyapısında saklanması için '
-              : 'I explicitly consent to the fields I enter and enable being stored on Google Cloud (europe-west2, London) for my vCard QR under the '}
+            {vc.kvkkPrefix}
             {onOpenKvkk ? (
               <button
                 type="button"
@@ -701,14 +972,14 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
                 }}
                 className="font-bold text-koha-700 underline hover:text-koha-800"
               >
-                {isTr ? 'KVKK Aydınlatma Metni & Açık Rıza' : 'KVKK Privacy Notice & Consent'}
+                {vc.kvkkLink}
               </button>
             ) : (
               <span className="font-bold text-slate-800">
-                {isTr ? 'KVKK Aydınlatma Metni' : 'KVKK Privacy Notice'}
+                {vc.kvkkPlain}
               </span>
             )}
-            {isTr ? ' kapsamında açık rıza veriyorum.' : '.'}
+            {vc.kvkkSuffix}
           </span>
         </label>
 
@@ -719,13 +990,7 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
             className="flex-1 min-w-[160px] py-2.5 rounded-xl bg-koha-600 hover:bg-koha-700 disabled:opacity-60 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"
           >
             <Save className="w-3.5 h-3.5" />
-            {busy
-              ? isTr
-                ? 'Kaydediliyor...'
-                : 'Saving...'
-              : isTr
-              ? 'Kartviziti Kaydet'
-              : 'Save Business Card'}
+            {busy ? vc.saving : vc.saveCard}
           </button>
           {onOpenKvkk && (
             <button
@@ -734,7 +999,7 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
               className="px-3.5 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 transition"
             >
               <ShieldCheck className="w-3.5 h-3.5 text-koha-600" />
-              {isTr ? 'KVKK & Veri Silme' : 'KVKK & Erasure'}
+              {vc.kvkkErasure}
             </button>
           )}
         </div>
@@ -744,7 +1009,7 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
       {fullscreenOpen && (
         <div
           onClick={() => setFullscreenOpen(false)}
-          className="fixed inset-0 z-[95] flex flex-col items-center justify-between px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center overflow-hidden"
+          className="light-surface fixed inset-0 z-[95] flex flex-col items-center justify-between px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center overflow-hidden"
           style={{ backgroundColor: '#ffffff', color: '#0f172a' }}
         >
           <div className="w-full flex items-center justify-between gap-2 px-1 shrink-0" onClick={(e) => e.stopPropagation()}>
@@ -756,7 +1021,7 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
               type="button"
               onClick={() => setFullscreenOpen(false)}
               className="p-2.5 rounded-2xl bg-stone-100 hover:bg-stone-200 text-slate-800 shadow-sm shrink-0"
-              aria-label={isTr ? 'Kapat' : 'Close'}
+              aria-label={vc.close}
             >
               <X className="w-6 h-6" />
             </button>
@@ -786,9 +1051,7 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
           <div className="w-full flex flex-col items-center gap-2 shrink-0 px-1" onClick={(e) => e.stopPropagation()}>
             <p className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] sm:text-[11px] font-semibold leading-snug">
               <Sun className="w-3.5 h-3.5 shrink-0" />
-              {isTr
-                ? 'Tarayıcı kısıtı nedeniyle parlaklığı cihaz ayarından en yükseğe alın.'
-                : 'Due to browser limits, raise screen brightness manually for fastest scan.'}
+              {vc.brightnessHint}
             </p>
             <div className="flex items-center gap-2">
               <button
@@ -797,14 +1060,14 @@ export const VCardSection: React.FC<VCardSectionProps> = ({
                 className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm"
               >
                 <Share2 className="w-4 h-4" />
-                {isTr ? 'WhatsApp’ta Paylaş' : 'Share on WhatsApp'}
+                {vc.shareWhatsApp}
               </button>
               <button
                 type="button"
                 onClick={() => setFullscreenOpen(false)}
                 className="px-4 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-800 text-xs font-bold"
               >
-                {isTr ? 'Kapat' : 'Close'}
+                {vc.close}
               </button>
             </div>
           </div>

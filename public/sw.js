@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kohacon27-shell-v39';
+const CACHE_NAME = 'kohacon27-shell-v40';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -65,7 +65,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   // Never intercept stateless contact card pages or vCard downloads
-  if (url.pathname === '/card' || url.pathname === '/card.vcf') return;
+  if (url.pathname === '/card' || url.pathname.startsWith('/card/') || url.pathname === '/card.vcf') return;
 
   // Network-first for HTML navigations, manifest, and icons so updates & new logos reflect immediately
   if (
@@ -92,7 +92,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Stale-while-revalidate for static assets (/assets/*, /icons/*, manifest)
+  // Stale-while-revalidate for static assets (/assets/*)
   event.respondWith(
     caches.match(request).then((cached) => {
       const networkFetch = fetch(request)

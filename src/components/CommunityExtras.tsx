@@ -460,7 +460,7 @@ export const PhotoWallSection: React.FC<PhotoWallProps> = ({
                     className={`w-full py-1.5 rounded-xl border text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition ${
                       voted
                         ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
-                        : 'bg-rose-50/70 hover:bg-rose-100 text-rose-700 border-rose-200'
+                        : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 dark:text-rose-200 dark:border-rose-700/60'
                     }`}
                   >
                     <Heart className={`w-3.5 h-3.5 ${voted ? 'fill-current' : ''}`} />
@@ -493,7 +493,8 @@ export const PhotoWallSection: React.FC<PhotoWallProps> = ({
               <button
                 type="button"
                 onClick={() => setUploadOpen(false)}
-                className="p-2 rounded-xl bg-stone-100 text-slate-600"
+                className="p-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-600 transition"
+                aria-label={isTr ? 'Kapat' : 'Close'}
               >
                 <X className="w-4 h-4" />
               </button>

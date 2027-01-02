@@ -317,6 +317,7 @@ export default function MeniscusTabBar({
     const H = Math.round(r.height);
     if (W < 40 || H < 30) return false;
     const g = geo.current;
+    tabRefs.current = tabRefs.current.slice(0, items.length);
     g.slots = tabRefs.current.map((t) => {
       if (!t) return 0;
       const b = t.getBoundingClientRect();
@@ -341,10 +342,11 @@ export default function MeniscusTabBar({
     dock.style.setProperty("--mn-rise", `${(H / 2).toFixed(1)}px`);
     dock.style.setProperty("--mn-r", `${g.R.toFixed(1)}px`);
     return true;
-  }, []);
+  }, [items.length]);
 
   const currentRef = useRef(current);
   currentRef.current = current;
+  const itemsSignature = items.map((it) => `${it.label}|${it.shortLabel ?? ""}|${it.accent}`).join("\u0000");
 
   useLayoutEffect(() => {
     const dock = dockRef.current;
@@ -368,6 +370,13 @@ export default function MeniscusTabBar({
       sim.current.raf = 0;
     };
   }, [measure, paint, items.length]);
+
+  // Re-sync --mn-t and --mn-glow when item labels/accents change (e.g. language switch)
+  useLayoutEffect(() => {
+    if (!sim.current.raf && geo.current.slots.length) {
+      paint();
+    }
+  }, [itemsSignature, paint]);
 
   // Follow the selected index (internal or controlled) with the spring.
   const first = useRef(true);
@@ -524,7 +533,7 @@ export default function MeniscusTabBar({
           const activeLabelColor = theme === "dark" ? it.accent : isDarkAccent(it.accent) ? it.accent : pal.iconOn;
           return (
             <button
-              key={it.label}
+              key={i}
               ref={(el) => {
                 tabRefs.current[i] = el;
               }}
