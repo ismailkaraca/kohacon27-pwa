@@ -2453,6 +2453,7 @@ export default function App() {
     { key: 'schedule', label: t(lang, 'navSchedule'), icon: <CalendarDays className="w-5 h-5" /> },
     { key: 'speakers', label: t(lang, 'navSpeakers'), icon: <Users className="w-5 h-5" /> },
     { key: 'qr', label: t(lang, 'navQr'), icon: <QrCode className="w-5 h-5" /> },
+    { key: 'certificate', label: t(lang, 'navCertificate'), icon: <Award className="w-5 h-5" /> },
     { key: 'map', label: t(lang, 'navMap'), icon: <MapIcon className="w-5 h-5" /> },
     { key: 'qa', label: t(lang, 'navQa'), icon: <MessageSquarePlus className="w-5 h-5" /> },
   ];
@@ -2460,6 +2461,7 @@ export default function App() {
   const meniscusItems: MeniscusItem[] = [
     {
       label: t(lang, 'navSchedule'),
+      shortLabel: isTr ? 'Program' : 'Program',
       accent: '#E00000',
       icon: (
         <>
@@ -2470,6 +2472,7 @@ export default function App() {
     },
     {
       label: t(lang, 'navSpeakers'),
+      shortLabel: isTr ? 'Kişiler' : 'Speakers',
       accent: '#e11d48',
       icon: (
         <>
@@ -2481,6 +2484,7 @@ export default function App() {
     },
     {
       label: t(lang, 'navQr'),
+      shortLabel: isTr ? 'Kartım' : 'Card',
       accent: '#c81e1e',
       icon: (
         <>
@@ -2492,7 +2496,19 @@ export default function App() {
       ),
     },
     {
+      label: t(lang, 'navCertificate'),
+      shortLabel: isTr ? 'Sertifika' : 'Cert',
+      accent: '#b91c1c',
+      icon: (
+        <>
+          <circle cx="12" cy="8" r="6" />
+          <path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11" />
+        </>
+      ),
+    },
+    {
       label: t(lang, 'navMap'),
+      shortLabel: isTr ? 'Mekân' : 'Venue',
       accent: '#f97316',
       icon: (
         <>
@@ -2503,6 +2519,7 @@ export default function App() {
     },
     {
       label: t(lang, 'navQa'),
+      shortLabel: isTr ? 'Soru' : 'Q&A',
       accent: '#db2777',
       icon: (
         <>
@@ -4545,6 +4562,169 @@ export default function App() {
                 </div>
               </section>
             )}
+            {/* DEDICATED CERTIFICATE MAIN PAGE */}
+            {activeTab === 'certificate' && (
+              <section className="max-w-3xl mx-auto space-y-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg md:text-2xl font-extrabold text-slate-900 flex items-center gap-2">
+                      <Award className="w-6 h-6 text-koha-600" />
+                      <span>{isTr ? 'Katılım Sertifikası' : 'Certificate of Participation'}</span>
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {isTr
+                        ? 'Yatay A4 (TR/EN) PDF & PNG indirme, çevrimiçi doğrulama, LinkedIn ve Instagram paylaşımı'
+                        : 'Landscape A4 (TR/EN) PDF & PNG download, online verification, LinkedIn & Instagram sharing'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setVerifyRouteCode(badge?.regId || '');
+                      try {
+                        window.history.replaceState(
+                          null,
+                          '',
+                          badge?.regId ? `/verify?code=${encodeURIComponent(badge.regId)}` : '/verify'
+                        );
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-bold inline-flex items-center gap-1.5 transition"
+                  >
+                    <ShieldCheck className="w-4 h-4" />
+                    {isTr ? 'Sertifika Doğrula' : 'Verify Certificate'}
+                  </button>
+                </div>
+
+                {!authUser || !badge ? (
+                  <div className="bg-white rounded-3xl border border-stone-200 p-8 text-center shadow-sm space-y-4">
+                    <div className="w-14 h-14 rounded-2xl bg-koha-50 text-koha-600 mx-auto flex items-center justify-center">
+                      <Award className="w-7 h-7" />
+                    </div>
+                    <div className="space-y-1">
+                      <h3 className="text-base font-extrabold text-slate-900">
+                        {isTr
+                          ? 'Sertifikanızı Oluşturmak İçin Giriş Yapın'
+                          : 'Sign In to Access Your Certificate'}
+                      </h3>
+                      <p className="text-xs text-slate-500 max-w-md mx-auto">
+                        {isTr
+                          ? 'Adınız, kurumunuz ve doğrulama kodunuzla size özel çift dilli (TR/EN) sertifikanız anında hazırlanır.'
+                          : 'Your personalized bilingual (TR/EN) certificate with verification QR is generated automatically.'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void ensureSignedIn()}
+                      className="px-5 py-2.5 rounded-xl bg-koha-600 hover:bg-koha-700 text-white text-xs font-bold inline-flex items-center gap-2 shadow-sm transition"
+                    >
+                      <LogIn className="w-4 h-4" />
+                      {isTr ? 'Giriş Yap' : 'Sign In'}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="bg-white rounded-3xl border border-stone-200 shadow-sm overflow-hidden">
+                    <div className="bg-gradient-to-br from-koha-700 via-koha-600 to-bosphorus-700 p-6 text-white flex flex-wrap items-start justify-between gap-4">
+                      <div className="space-y-1">
+                        <span className="inline-block px-2.5 py-0.5 rounded-full bg-white/20 text-[10px] font-bold uppercase tracking-wider">
+                          KohaCon27 İstanbul • {badge.badgeCategory}
+                        </span>
+                        <h3 className="text-xl sm:text-2xl font-extrabold leading-tight">
+                          {badge.name}
+                        </h3>
+                        <p className="text-xs text-koha-100">
+                          {[badge.org, badge.country].filter(Boolean).join(' • ')}
+                        </p>
+                      </div>
+                      <div className="text-left sm:text-right">
+                        <p className="text-[10px] text-koha-100 uppercase font-bold">
+                          {isTr ? 'Doğrulama Kodu' : 'Verification Code'}
+                        </p>
+                        <p className="text-sm font-mono font-extrabold bg-black/20 px-3 py-1 rounded-xl mt-1">
+                          {badge.regId}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="p-6 space-y-5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {myCheckins.some((c) => c.checkinType === 'check-in') ? (
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
+                            <CheckCircle2 className="w-4 h-4" />
+                            {isTr ? 'Giriş Onaylandı • Resmi Sertifika Hazır' : 'Check-In Confirmed • Official Certificate Ready'}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold">
+                            <Clock className="w-4 h-4" />
+                            {isTr
+                              ? 'Önizleme Modu — Yemek QR okutulduğunda resmi onaylanır'
+                              : 'Preview Mode — Confirmed after Lunch QR check-in'}
+                          </span>
+                        )}
+                        <a
+                          href="https://kohacon27.ktb.gov.tr/"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-stone-100 hover:bg-stone-200 text-slate-700 text-xs font-bold transition"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5 text-koha-600" />
+                          kohacon27.ktb.gov.tr
+                        </a>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <button
+                          type="button"
+                          onClick={() => setCertificateOpen(true)}
+                          className="py-3.5 px-4 rounded-2xl bg-koha-600 hover:bg-koha-700 text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm transition"
+                        >
+                          <Award className="w-5 h-5" />
+                          {isTr ? 'Önizle, PDF / PNG İndir & Paylaş' : 'Preview, PDF / PNG & Share'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveTab('qr');
+                            setCardSubTab('profile');
+                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                          }}
+                          className="py-3.5 px-4 rounded-2xl bg-stone-100 hover:bg-stone-200 text-slate-800 border border-stone-200 text-sm font-bold flex items-center justify-center gap-2 transition"
+                        >
+                          <Edit3 className="w-4 h-4 text-koha-600" />
+                          {isTr ? 'Ad / Kurum Bilgisini Düzenle' : 'Edit Name / Organization'}
+                        </button>
+                      </div>
+
+                      <div className="p-4 rounded-2xl bg-stone-50 border border-stone-200 text-xs text-slate-600 space-y-1.5">
+                        <p className="font-extrabold text-slate-800">
+                          {isTr ? 'Sertifika ile neler yapabilirsiniz?' : 'What you can do with your certificate:'}
+                        </p>
+                        <ul className="list-disc pl-5 space-y-1 text-[11px]">
+                          <li>
+                            {isTr
+                              ? 'Tek tıkla Yatay A4 PDF veya yüksek çözünürlüklü PNG (2970×2100) olarak indirin.'
+                              : 'Download as Landscape A4 PDF or high-resolution PNG (2970×2100).'}
+                          </li>
+                          <li>
+                            {isTr
+                              ? 'LinkedIn Profiline Ekle ile 2 saniyelik rehber sonrası otomatik aktarın; Medya ve Yetenekleri kopyalayın.'
+                              : 'Add to LinkedIn Profile with our 2-second guide, Skills chips, and Media PNG.'}
+                          </li>
+                          <li>
+                            {isTr
+                              ? 'Instagram Gönderi (1:1) ve Hikâye (9:16) görsellerini otomatik kopyalanan metinle paylaşın.'
+                              : 'Share Instagram Post (1:1) and Story (9:16) graphics with auto-copied captions.'}
+                          </li>
+                        </ul>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </section>
+            )}
+
             {/* MODULE 6: ADMIN CONSOLE */}
             {inAdminView && authUser && (
               <AdminDashboard

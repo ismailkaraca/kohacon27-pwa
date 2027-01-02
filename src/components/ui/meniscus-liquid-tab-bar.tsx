@@ -23,6 +23,8 @@ import {
 
 export type MeniscusItem = {
   label: string;
+  /** Optional compact label for narrow mobile bottom bars */
+  shortLabel?: string;
   /** 24×24 stroke icon */
   icon: ReactNode;
   /** Bead colour while this tab is selected */
@@ -455,9 +457,9 @@ export default function MeniscusTabBar({
       <style>{`
         .mn-dock { --mn-glow: 224 0 0; --mn-bead: 52px; --mn-rise: 34px; --mn-r: 16px; }
         .mn-tab { --mn-t: 0; }
-        .mn-icon { transform: translate(-50%,-50%) translateY(calc(var(--mn-t) * var(--mn-rise) * -1)); will-change: transform; }
-        .mn-label { opacity: 0; transform: translateY(calc((1 - var(--mn-t)) * 7px)); }
-        .mn-tab[aria-selected="true"] .mn-label, .mn-dock[data-dragging] .mn-label { opacity: var(--mn-t); }
+        .mn-icon { transform: translate(-50%,-50%) translateY(calc(var(--mn-t) * var(--mn-rise) * -1 - (1 - var(--mn-t)) * 8px)); will-change: transform; }
+        .mn-label { opacity: calc(0.82 + var(--mn-t) * 0.18); transform: translateY(0); }
+        .mn-tab[aria-selected="true"] .mn-label { opacity: 1; }
         .mn-bead { background: linear-gradient(168deg, color-mix(in srgb, rgb(var(--mn-glow)) 76%, #fff), rgb(var(--mn-glow)) 62%);
           box-shadow: 0 0 0 1px rgb(var(--mn-glow) / .5), 0 0 26px 2px rgb(var(--mn-glow) / .32), 0 10px 18px -7px rgba(0,0,0,.45),
           inset 0 0 0 1px rgba(255,255,255,.38), inset 0 -3px 6px -3px rgba(26,16,34,.18); }
@@ -514,10 +516,12 @@ export default function MeniscusTabBar({
         aria-label={ariaLabel}
         onKeyDown={onKeyDown}
         className="absolute inset-0 flex"
-        style={{ paddingInline: "clamp(18px, 6%, 44px)" }}
+        style={{ paddingInline: "clamp(8px, 2.5%, 24px)" }}
       >
         {items.map((it, i) => {
+          const isSelected = i === current;
           const iconOn = it.iconOnColor ?? (isDarkAccent(it.accent) ? "#ffffff" : pal.iconOn);
+          const activeLabelColor = theme === "dark" ? it.accent : isDarkAccent(it.accent) ? it.accent : pal.iconOn;
           return (
             <button
               key={it.label}
@@ -526,18 +530,18 @@ export default function MeniscusTabBar({
               }}
               type="button"
               role="tab"
-              aria-selected={i === current}
-              tabIndex={i === current ? 0 : -1}
+              aria-selected={isSelected}
+              tabIndex={isSelected ? 0 : -1}
               onClick={() => {
                 if (!drag.current.suppress) select(i);
               }}
-              className="mn-tab relative block h-full flex-1 cursor-pointer rounded-[14px] border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-inset"
+              className="mn-tab relative block h-full flex-1 cursor-pointer rounded-[14px] border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-inset min-w-0"
               style={{ ["--tw-ring-color" as string]: it.accent }}
             >
               <svg
                 aria-hidden
                 viewBox="0 0 24 24"
-                className="mn-icon absolute left-1/2 top-1/2 h-6 w-6"
+                className="mn-icon absolute left-1/2 top-1/2 h-[22px] w-[22px]"
                 fill="none"
                 stroke="currentColor"
                 strokeWidth={1.85}
@@ -550,10 +554,10 @@ export default function MeniscusTabBar({
                 {it.icon}
               </svg>
               <span
-                className="mn-label pointer-events-none absolute inset-x-0 bottom-[13%] whitespace-nowrap text-[10px] font-bold tracking-[.03em]"
-                style={{ color: theme === "dark" ? it.accent : isDarkAccent(it.accent) ? it.accent : pal.iconOn }}
+                className="mn-label pointer-events-none absolute inset-x-0 bottom-[10%] whitespace-nowrap text-[9.5px] leading-none font-bold tracking-tight text-center truncate px-0.5"
+                style={{ color: isSelected ? activeLabelColor : pal.iconOff }}
               >
-                {it.label}
+                {it.shortLabel || it.label}
               </span>
             </button>
           );

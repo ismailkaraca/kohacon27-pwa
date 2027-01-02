@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kohacon27-shell-v33';
+const CACHE_NAME = 'kohacon27-shell-v34';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
