@@ -2725,7 +2725,7 @@ app.get('/card', (req, res) => {
       .status(400)
       .type('html')
       .send(
-        '<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KohaCon27</title></head><body style="font-family:system-ui,sans-serif;text-align:center;padding:48px 20px"><h2>Geçersiz kartvizit bağlantısı</h2><p><a href="/" style="color:#E00000;font-weight:700">KohaCon27’ye dön</a></p></body></html>'
+        '<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KohaCon27</title></head><body style="font-family:system-ui,sans-serif;text-align:center;padding:48px 20px"><h2>Geçersiz kartvizit bağlantısı</h2><p style="color:#64748b">Invalid contact card link</p><p><a href="/" style="color:#E00000;font-weight:700">KohaCon27’ye dön / Back to KohaCon27</a></p></body></html>'
       );
   }
   const vcfHref = `/card.vcf?d=${encodeURIComponent(rawD)}`;
@@ -2789,19 +2789,22 @@ app.get('/card', (req, res) => {
     .body { padding: 20px; display: flex; flex-direction: column; gap: 10px; }
     .cta {
       display: flex;
+      flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 8px;
+      gap: 2px;
       width: 100%;
-      padding: 15px 18px;
+      padding: 14px 18px;
       border-radius: 16px;
       background: #E00000;
       color: #fff;
       text-decoration: none;
       font-size: 15px;
       font-weight: 800;
+      text-align: center;
       box-shadow: 0 8px 20px rgba(224,0,0,.28);
     }
+    .cta span { font-size: 11px; font-weight: 600; opacity: .9; letter-spacing: .02em; }
     .row {
       display: flex;
       align-items: center;
@@ -2818,7 +2821,7 @@ app.get('/card', (req, res) => {
       word-break: break-all;
     }
     .row small { font-size: 10px; font-weight: 700; text-transform: uppercase; opacity: .65; flex-shrink: 0; }
-    .muted { text-align: center; font-size: 11px; color: #64748b; margin: 6px 0 0; line-height: 1.4; }
+    .muted { text-align: center; font-size: 11px; color: #64748b; margin: 6px 0 0; line-height: 1.45; }
   </style>
 </head>
 <body>
@@ -2830,12 +2833,12 @@ app.get('/card', (req, res) => {
       ${orgLine ? `<p class="sub" style="opacity:.85">${escapeHtmlCard(orgLine)}</p>` : ''}
     </div>
     <div class="body">
-      <a class="cta" id="add-contact" href="${escapeHtmlCard(vcfHref)}">＋ Rehbere Yeni Kişi Olarak Ekle</a>
-      ${card.p ? `<a class="row" href="tel:${escapeHtmlCard(card.p)}"><span>📞 ${escapeHtmlCard(card.p)}</span><small>Ara</small></a>` : ''}
-      ${waDigits ? `<a class="row" href="https://wa.me/${escapeHtmlCard(waDigits)}" target="_blank" rel="noopener noreferrer"><span>💬 WhatsApp</span><small>Mesaj</small></a>` : ''}
-      ${card.e ? `<a class="row" href="mailto:${escapeHtmlCard(card.e)}"><span>✉️ ${escapeHtmlCard(card.e)}</span><small>E-posta</small></a>` : ''}
-      ${card.w ? `<a class="row" href="${escapeHtmlCard(card.w)}" target="_blank" rel="noopener noreferrer"><span>🔗 ${escapeHtmlCard(card.w.replace(/^https?:\/\//i, ''))}</span><small>Web</small></a>` : ''}
-      <p class="muted">Yeni kişi olarak kaydetmek için yukarıdaki kırmızı butona dokunun. Bu kart sunucuda saklanmaz.</p>
+      <a class="cta" id="add-contact" href="${escapeHtmlCard(vcfHref)}">＋ Rehbere Yeni Kişi Olarak Ekle<span>Add as New Contact</span></a>
+      ${card.p ? `<a class="row" href="tel:${escapeHtmlCard(card.p)}"><span>📞 ${escapeHtmlCard(card.p)}</span><small>Ara / Call</small></a>` : ''}
+      ${waDigits ? `<a class="row" href="https://wa.me/${escapeHtmlCard(waDigits)}" target="_blank" rel="noopener noreferrer"><span>💬 WhatsApp</span><small>Mesaj / Message</small></a>` : ''}
+      ${card.e ? `<a class="row" href="mailto:${escapeHtmlCard(card.e)}"><span>✉️ ${escapeHtmlCard(card.e)}</span><small>E-posta / Email</small></a>` : ''}
+      ${card.w ? `<a class="row" href="${escapeHtmlCard(card.w)}" target="_blank" rel="noopener noreferrer"><span>🔗 ${escapeHtmlCard(card.w.replace(/^https?:\/\//i, ''))}</span><small>Web / Link</small></a>` : ''}
+      <p class="muted">Yeni kişi olarak kaydetmek için yukarıdaki kırmızı butona dokunun. Bu kart sunucuda saklanmaz.<br/>Tap the red button above to save as a new contact. Not stored on any server.</p>
     </div>
   </main>
   <script>
