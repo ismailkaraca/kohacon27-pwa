@@ -1,4 +1,4 @@
-export type Lang = 'tr' | 'en';
+export type Lang = 'tr' | 'en' | 'fr' | 'de' | 'mi';
 export type TabKey = 'schedule' | 'speakers' | 'qr' | 'map' | 'qa' | 'certificate' | 'admin';
 export type BadgeCategory = 'Attendee' | 'Speaker' | 'Developer' | 'Organizer';
 export type CheckinType = 'check-in' | 'kit';

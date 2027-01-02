@@ -123,7 +123,7 @@ function extractAuthCode(err: unknown): string {
   return 'unknown';
 }
 
-export function formatAuthError(code: string | undefined, lang: 'tr' | 'en'): string {
+export function formatAuthError(code: string | undefined, lang: string): string {
   const tr = lang === 'tr';
   switch (code) {
     case 'auth/invalid-credential':

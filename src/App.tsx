@@ -82,7 +82,7 @@ import {
   signOutUser,
 } from './firebase';
 import { DAYS, HALLS, isAdminEmail } from './data/seedData';
-import { t } from './i18n';
+import { detectDeviceLang, isSupportedLang, SUPPORTED_LANGS, t } from './i18n';
 import type {
   AnnouncementItem,
   AttendeeBadge,
@@ -246,9 +246,21 @@ async function getReadyServiceWorker(timeoutMs = 5000): Promise<ServiceWorkerReg
 
 export default function App() {
   const [lang, setLang] = useState<Lang>(() => {
-    const saved = localStorage.getItem('kc27_lang');
-    return saved === 'en' ? 'en' : 'tr';
+    try {
+      const saved = localStorage.getItem('kc27_lang');
+      if (isSupportedLang(saved)) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return detectDeviceLang();
   });
+  useEffect(() => {
+    try {
+      document.documentElement.lang = lang;
+    } catch {
+      // ignore
+    }
+  }, [lang]);
   const [activeTab, setActiveTab] = useState<TabKey>('schedule');
   const [scheduleDay, setScheduleDay] = useState<number>(1);
   const [scheduleHall, setScheduleHall] = useState<string>('ALL');
@@ -1194,11 +1206,16 @@ export default function App() {
     }
   };
 
-  const handleToggleLanguage = () => {
-    const next: Lang = lang === 'tr' ? 'en' : 'tr';
+  const handleSelectLanguage = (next: Lang) => {
+    if (!isSupportedLang(next)) return;
     setLang(next);
-    localStorage.setItem('kc27_lang', next);
-    pushToast(next === 'tr' ? 'Dil Türkçe olarak güncellendi.' : 'Language switched to English.');
+    try {
+      localStorage.setItem('kc27_lang', next);
+    } catch {
+      // ignore storage errors
+    }
+    const meta = SUPPORTED_LANGS.find((l) => l.code === next);
+    pushToast(`${meta?.flag ?? ''} ${meta?.label ?? next.toUpperCase()}`);
   };
 
   const handleToggleFavorite = async (sessionId: string) => {
@@ -2458,10 +2475,19 @@ export default function App() {
     { key: 'qa', label: t(lang, 'navQa'), icon: <MessageSquarePlus className="w-5 h-5" /> },
   ];
 
+  const shortNav = {
+    schedule: { tr: 'Program', en: 'Program', fr: 'Prog.', de: 'Prog.', mi: 'Hōtaka' },
+    speakers: { tr: 'Kişiler', en: 'Speakers', fr: 'Orateurs', de: 'Redner', mi: 'Kōrero' },
+    qr: { tr: 'Kartım', en: 'Card', fr: 'Carte', de: 'Karte', mi: 'Kāri' },
+    certificate: { tr: 'Sertifika', en: 'Cert', fr: 'Cert.', de: 'Zert.', mi: 'Tiwh.' },
+    map: { tr: 'Mekân', en: 'Venue', fr: 'Lieu', de: 'Ort', mi: 'Wāhi' },
+    qa: { tr: 'Soru', en: 'Q&A', fr: 'Q&R', de: 'F&A', mi: 'Pātai' },
+  } as const;
+
   const meniscusItems: MeniscusItem[] = [
     {
       label: t(lang, 'navSchedule'),
-      shortLabel: isTr ? 'Program' : 'Program',
+      shortLabel: shortNav.schedule[lang],
       accent: '#E00000',
       icon: (
         <>
@@ -2472,7 +2498,7 @@ export default function App() {
     },
     {
       label: t(lang, 'navSpeakers'),
-      shortLabel: isTr ? 'Kişiler' : 'Speakers',
+      shortLabel: shortNav.speakers[lang],
       accent: '#e11d48',
       icon: (
         <>
@@ -2484,7 +2510,7 @@ export default function App() {
     },
     {
       label: t(lang, 'navQr'),
-      shortLabel: isTr ? 'Kartım' : 'Card',
+      shortLabel: shortNav.qr[lang],
       accent: '#c81e1e',
       icon: (
         <>
@@ -2497,7 +2523,7 @@ export default function App() {
     },
     {
       label: t(lang, 'navCertificate'),
-      shortLabel: isTr ? 'Sertifika' : 'Cert',
+      shortLabel: shortNav.certificate[lang],
       accent: '#b91c1c',
       icon: (
         <>
@@ -2508,7 +2534,7 @@ export default function App() {
     },
     {
       label: t(lang, 'navMap'),
-      shortLabel: isTr ? 'Mekân' : 'Venue',
+      shortLabel: shortNav.map[lang],
       accent: '#f97316',
       icon: (
         <>
@@ -2519,7 +2545,7 @@ export default function App() {
     },
     {
       label: t(lang, 'navQa'),
-      shortLabel: isTr ? 'Soru' : 'Q&A',
+      shortLabel: shortNav.qa[lang],
       accent: '#db2777',
       icon: (
         <>
@@ -2618,15 +2644,25 @@ export default function App() {
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={handleToggleLanguage}
-              className="px-1.5 sm:px-2 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 border border-stone-200 text-[11px] font-bold text-slate-700 transition flex items-center gap-1 shrink-0"
-              aria-label="Change Language"
-            >
-              <Globe className="hidden sm:inline w-3.5 h-3.5 text-bosphorus-600" />
-              <span>{isTr ? 'EN' : 'TR'}</span>
-            </button>
+            <div className="relative flex items-center shrink-0">
+              <div className="px-1.5 sm:px-2 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 border border-stone-200 text-[11px] font-bold text-slate-700 flex items-center gap-1 pointer-events-none">
+                <Globe className="hidden sm:inline w-3.5 h-3.5 text-bosphorus-600" />
+                <span>{SUPPORTED_LANGS.find((l) => l.code === lang)?.short || 'EN'}</span>
+              </div>
+              <select
+                value={lang}
+                onChange={(e) => handleSelectLanguage(e.target.value as Lang)}
+                aria-label="Language"
+                title="Language"
+                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+              >
+                {SUPPORTED_LANGS.map((opt) => (
+                  <option key={opt.code} value={opt.code}>
+                    {opt.flag} {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
 
             <button
               type="button"
